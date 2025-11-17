@@ -1,0 +1,92 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"os"
+	"os/signal"
+	"paxos/core"
+	pb "paxos/proto"
+	"paxos/utils"
+	"syscall"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+
+	"google.golang.org/grpc"
+)
+
+var (
+	port       = flag.Int("port", 50051, "The server port")
+	redis_port = flag.Int("redis_port", 6379, "The redis port")
+)
+
+func main() {
+	flag.Parse()
+	lis, err := net.Listen("tcp", fmt.Sprintf(":%d", *port))
+	if err != nil {
+		log.Println("failed to listen: ", err)
+	}
+	s := grpc.NewServer()
+	rdb := redis.NewClient(&redis.Options{
+		Addr:     fmt.Sprintf("localhost:%d", *redis_port),
+		Password: "", // no password set
+		DB:       0,  // use default DB
+	})
+	defer rdb.Close()
+	// hard code leader nodeId
+	//LeadernodeId := int64(50051)
+	nodeId := fmt.Sprintf("localhost:%d", *port)
+	peers := []string{
+		"localhost:50051",
+		"localhost:50052",
+		"localhost:50053",
+		"localhost:50054",
+		"localhost:50055",
+	}
+	ps := &core.PaxosServer{
+		RedisClient:                rdb,
+		LastExecSeq:                0,
+		Pending:                    make(map[int64]*pb.ClientRequest),
+		State:                      core.Starting,
+		HighAcceptedSequenceNumber: 0,
+		CurrentBallot:              nil,
+		Peers:                      peers,
+		NodeId:                     nodeId,
+		Port:                       int64(*port),
+		LastPrepareReceived:        time.Now(),
+		AllAcceptedEntries:         make(map[int64]*pb.AcceptLogEntry),
+		Log:                        make([]string, 0),
+		RequestState:               make(map[int64]core.RequestState),
+		NewViewLog:                 make([]string, 0),
+		ElectionTimer:              nil,
+		Connections:                make(map[string]pb.PaxosClient),
+	}
+
+	for _, peer := range peers {
+		conn, err := utils.Connect(peer)
+		client := pb.NewPaxosClient(conn)
+		if err != nil {
+			log.Printf("[Node: %s] Cannot connect to peer %s: %v\n", ps.NodeId, peer, err)
+			continue
+		}
+		ps.Connections[peer] = client
+	}
+
+	pb.RegisterPaxosServer(s, ps)
+
+	log.Println("server listening at", lis.Addr())
+	go func() {
+		if err := s.Serve(lis); err != nil {
+			log.Println("failed to serve:", err)
+		}
+	}()
+
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
+	<-sigs
+	s.GracefulStop()
+	log.Println("Interrupt received, closing peer connections...")
+}

@@ -1,0 +1,9 @@
+﻿Set Number,Transactions,Live Nodes
+1,"(A, C, 5)","[n1, n2, n3, n4, n5]"
+,"(C, E, 4)",
+,"(B, D, 2)",
+,"(E, A, 10)",
+,"(E, C, 3)",
+2,"(A, E, 4)","[n1, n3, n5]"
+,"(C, A, 1)",
+,"(A, C, 7)",
