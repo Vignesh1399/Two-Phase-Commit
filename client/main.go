@@ -13,7 +13,10 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	"google.golang.org/grpc"
 )
 
 type Client struct {
@@ -31,6 +34,95 @@ type TransactionSet struct {
 	id           string
 	transactions []TransactionInfo
 	nodes        map[int]bool
+}
+
+var (
+	primaryNode string
+	primaryMu   sync.RWMutex
+
+	connMu      sync.Mutex
+	nodeConns   map[string]*grpc.ClientConn
+	nodeClients map[string]proto.PaxosClient
+)
+
+func setPrimaryNode(node string) {
+	primaryMu.Lock()
+	defer primaryMu.Unlock()
+	primaryNode = node
+}
+
+func getPrimaryNode() string {
+	primaryMu.RLock()
+	defer primaryMu.RUnlock()
+	return primaryNode
+}
+
+func updatePrimaryFromReply(reply *proto.ClientReply, nodes []string) {
+	if reply == nil {
+		return
+	}
+	ballot := reply.GetBallotNumber()
+	if ballot == nil {
+		return
+	}
+	processID := ballot.GetProcessId()
+	if processID == 0 {
+		return
+	}
+	leaderAddr := fmt.Sprintf("localhost:%d", processID)
+	for _, node := range nodes {
+		if node == leaderAddr {
+			setPrimaryNode(leaderAddr)
+			return
+		}
+	}
+}
+
+func getPaxosClientForNode(node string) (proto.PaxosClient, error) {
+	if node == "" {
+		return nil, fmt.Errorf("node address is empty")
+	}
+	connMu.Lock()
+	defer connMu.Unlock()
+	if nodeClients == nil {
+		nodeClients = make(map[string]proto.PaxosClient)
+	}
+	if nodeConns == nil {
+		nodeConns = make(map[string]*grpc.ClientConn)
+	}
+	if client, ok := nodeClients[node]; ok {
+		return client, nil
+	}
+	conn, err := utils.Connect(node)
+	if err != nil {
+		return nil, err
+	}
+	nodeConns[node] = conn
+	client := proto.NewPaxosClient(conn)
+	nodeClients[node] = client
+	return client, nil
+}
+
+func invalidateNodeConnection(node string) {
+	connMu.Lock()
+	defer connMu.Unlock()
+	if conn, ok := nodeConns[node]; ok {
+		conn.Close()
+		delete(nodeConns, node)
+	}
+	delete(nodeClients, node)
+}
+
+func closeAllConnections() {
+	connMu.Lock()
+	defer connMu.Unlock()
+	for addr, conn := range nodeConns {
+		conn.Close()
+		delete(nodeConns, addr)
+	}
+	for addr := range nodeClients {
+		delete(nodeClients, addr)
+	}
 }
 
 func readCSV(file *os.File) ([][]string, error) {
@@ -151,34 +243,53 @@ func fireTransactionsInParallel(transactions TransactionSet, clients map[string]
 		go func(ClientId string, clientTxs []TransactionInfo) {
 			client := clients[ClientId]
 			for _, tx := range clientTxs {
-				index := 0
-				success := false
 				timestamp := time.Now().UnixNano()
+				success := false
 				for !success {
-					conn, err := utils.Connect(nodes[index])
-					if err != nil {
-						//log.Printf("Client %s could not connect to node %s for transaction, error %v\n", client.id, nodes[index], err)
-						index += 1
-						continue
-					}
-					paxosClient := proto.NewPaxosClient(conn)
-					ctx, cancel := context.WithTimeout(context.Background(), client.timeout)
-					_, err = client.SubmitTransaction(ctx, paxosClient, tx.toId, tx.amount, timestamp)
-					conn.Close()
-					cancel()
-					if err != nil {
-						//log.Println("Transaction failed", "transaction number", i+1, "client", client.id, "error", err)
-						index += 1
-					} else {
-						//log.Println("Transaction reply", reply.GetResult(), "transaction number", i+1, "client", client.id, "success")
-						success = true
-					}
-					index = index % len(nodes)
+					success = trySendTransaction(client, tx, timestamp, nodes)
 				}
 			}
 		}(ClientId, clientTxs)
 	}
 	//log.Println("Finished executing", len(transactions.transactions), "transactions in set", transactions.id)
+}
+
+func trySendTransaction(client *Client, tx TransactionInfo, timestamp int64, nodes []string) bool {
+	primary := getPrimaryNode()
+	attempted := make(map[string]bool)
+
+	if sendTransactionToNode(client, tx, timestamp, primary, nodes) {
+		return true
+	}
+	attempted[primary] = true
+
+	for _, node := range nodes {
+		if attempted[node] {
+			continue
+		}
+		if sendTransactionToNode(client, tx, timestamp, node, nodes) {
+			return true
+		}
+	}
+	return false
+}
+
+func sendTransactionToNode(client *Client, tx TransactionInfo, timestamp int64, nodeAddr string, nodes []string) bool {
+	paxosClient, err := getPaxosClientForNode(nodeAddr)
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), client.timeout)
+	defer cancel()
+
+	reply, err := client.SubmitTransaction(ctx, paxosClient, tx.toId, tx.amount, timestamp)
+	if err != nil {
+		invalidateNodeConnection(nodeAddr)
+		return false
+	}
+
+	updatePrimaryFromReply(reply, nodes)
+	return reply.GetResult()
 }
 
 func configureNodes(nodes map[int]bool) {
@@ -309,7 +420,7 @@ func main() {
 
 	clients := make(map[string]*Client)
 	for i := 0; i < 10; i++ {
-		clientId := string('A' + i)
+		clientId := string(rune('A' + i))
 		clients[clientId] = &Client{
 			id:      clientId,
 			timeout: 3 * time.Second,
@@ -337,6 +448,12 @@ func main() {
 
 	scanner := bufio.NewScanner(os.Stdin)
 	var nodes []string = []string{"localhost:50051", "localhost:50052", "localhost:50053", "localhost:50054", "localhost:50055"}
+	nodeConns = make(map[string]*grpc.ClientConn)
+	nodeClients = make(map[string]proto.PaxosClient)
+	defer closeAllConnections()
+	if len(nodes) > 0 {
+		setPrimaryNode(nodes[0])
+	}
 
 	for set, transactions := range transactionSets {
 		fmt.Printf("Press 'y' to process Set %d, or 'n' to exit: ", set+1)
