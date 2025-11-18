@@ -61,6 +61,25 @@ func IsDead(state ServerState) bool {
 	return state == Dead
 }
 
+func (s *PaxosServer) IsRequestTimestampValid(clientId string, requestTimestamp int64) bool {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	lastReplyTimestamp, exists := s.LastReplyTimestamp[clientId]
+	if !exists {
+		return true
+	}
+	return requestTimestamp <= lastReplyTimestamp
+}
+
+func (s *PaxosServer) updateLastReplyTimestamp(clientId string, timestamp int64) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	if s.LastReplyTimestamp == nil {
+		s.LastReplyTimestamp = make(map[string]int64)
+	}
+	s.LastReplyTimestamp[clientId] = timestamp
+}
+
 type PaxosServer struct {
 	pb.UnimplementedPaxosServer
 	RedisClient                *redis.Client
@@ -80,4 +99,5 @@ type PaxosServer struct {
 	RequestState               map[int64]RequestState
 	NewViewLog                 []string
 	Connections                map[string]pb.PaxosClient
+	LastReplyTimestamp         map[string]int64
 }

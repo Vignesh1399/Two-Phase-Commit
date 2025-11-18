@@ -63,6 +63,7 @@ func main() {
 		NewViewLog:                 make([]string, 0),
 		ElectionTimer:              nil,
 		Connections:                make(map[string]pb.PaxosClient),
+		LastReplyTimestamp:         make(map[string]int64),
 	}
 
 	for _, peer := range peers {

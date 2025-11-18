@@ -72,10 +72,12 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 			Result:       false,
 		}, fmt.Errorf("%s Accept Quorum failed for Node", s.NodeId)
 	}
-	return &pb.ClientReply{
+	reply := &pb.ClientReply{
 		BallotNumber: currentBallot,
 		Timestamp:    request.GetTimestamp(),
 		ClientId:     request.GetClientId(),
 		Result:       success,
-	}, nil
+	}
+	s.updateLastReplyTimestamp(request.GetClientId(), request.GetTimestamp())
+	return reply, nil
 }
