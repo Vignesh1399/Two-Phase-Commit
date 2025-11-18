@@ -100,4 +100,5 @@ type PaxosServer struct {
 	NewViewLog                 []string
 	Connections                map[string]pb.PaxosClient
 	LastReplyTimestamp         map[string]int64
+	ExecWaiters                map[int64]chan bool
 }

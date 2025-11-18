@@ -53,6 +53,15 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 		log.Printf("[Node: %s] Quorum reached for seq %d (%d/%d votes)\n", s.NodeId, currentSequence, acceptedCount, len(s.Peers))
 		s.Mu.Lock()
 		s.RequestState[currentSequence] = Accepted
+		alreadyExecuted := s.LastExecSeq >= currentSequence
+		var execCh chan bool
+		if !alreadyExecuted {
+			if s.ExecWaiters == nil {
+				s.ExecWaiters = make(map[int64]chan bool)
+			}
+			execCh = make(chan bool, 1)
+			s.ExecWaiters[currentSequence] = execCh
+		}
 		s.Mu.Unlock()
 		commitReq := &pb.CommitRequest{
 			BallotNumber:   currentBallot,
@@ -64,6 +73,37 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 			go s.sendCommit(context.Background(), peerAddr, commitReq)
 		}
 
+		if alreadyExecuted {
+			reply := &pb.ClientReply{
+				BallotNumber: currentBallot,
+				Timestamp:    request.GetTimestamp(),
+				ClientId:     request.GetClientId(),
+				Result:       true,
+			}
+			s.updateLastReplyTimestamp(request.GetClientId(), request.GetTimestamp())
+			return reply, nil
+		}
+
+		select {
+		case <-execCh:
+			reply := &pb.ClientReply{
+				BallotNumber: currentBallot,
+				Timestamp:    request.GetTimestamp(),
+				ClientId:     request.GetClientId(),
+				Result:       true,
+			}
+			s.updateLastReplyTimestamp(request.GetClientId(), request.GetTimestamp())
+			return reply, nil
+		case <-ctx.Done():
+			s.Mu.Lock()
+			delete(s.ExecWaiters, currentSequence)
+			s.Mu.Unlock()
+			return &pb.ClientReply{
+				BallotNumber: currentBallot,
+				Result:       false,
+			}, ctx.Err()
+		}
+
 	} else {
 		log.Printf("[Node: %s] Quorum FAILED for seq %d (%d/%d votes)\n", s.NodeId, currentSequence, acceptedCount, len(s.Peers))
 		s.BecomeFollower()
@@ -72,12 +112,4 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 			Result:       false,
 		}, fmt.Errorf("%s Accept Quorum failed for Node", s.NodeId)
 	}
-	reply := &pb.ClientReply{
-		BallotNumber: currentBallot,
-		Timestamp:    request.GetTimestamp(),
-		ClientId:     request.GetClientId(),
-		Result:       success,
-	}
-	s.updateLastReplyTimestamp(request.GetClientId(), request.GetTimestamp())
-	return reply, nil
 }

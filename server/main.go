@@ -64,6 +64,7 @@ func main() {
 		ElectionTimer:              nil,
 		Connections:                make(map[string]pb.PaxosClient),
 		LastReplyTimestamp:         make(map[string]int64),
+		ExecWaiters:                make(map[int64]chan bool),
 	}
 
 	for _, peer := range peers {

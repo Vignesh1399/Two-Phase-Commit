@@ -67,6 +67,13 @@ func (s *PaxosServer) Commit(ctx context.Context, request *pb.CommitRequest) (*e
 		s.LastExecSeq = nextSeq
 		log.Printf("[Node: %s] Successfully executed and persisted sequence %d.", s.NodeId, nextSeq)
 		s.RequestState[nextSeq] = Executed
+		if s.ExecWaiters != nil {
+			if ch, ok := s.ExecWaiters[nextSeq]; ok {
+				ch <- true
+				close(ch)
+				delete(s.ExecWaiters, nextSeq)
+			}
+		}
 	}
 	return &emptypb.Empty{}, nil
 }
