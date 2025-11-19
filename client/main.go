@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"paxos/proto"
 	"paxos/utils"
@@ -43,6 +44,9 @@ var (
 	connMu      sync.Mutex
 	nodeConns   map[string]*grpc.ClientConn
 	nodeClients map[string]proto.PaxosClient
+
+	listener        *ResponseListener
+	listenerAddress string
 )
 
 func setPrimaryNode(node string) {
@@ -214,6 +218,10 @@ func preProcess(records [][]string) ([]TransactionSet, error) {
 
 func (c *Client) SubmitTransaction(ctx context.Context, paxosClient proto.PaxosClient, toId string, amount int64, timestamp int64) (*proto.ClientReply, error) {
 	//log.Printf("Client '%s' is submitting transaction: %s -> %s, Amount: %d\n", c.id, c.id, toId, amount)
+
+	replyCh := listener.Register(c.id, timestamp)
+	defer listener.Deregister(c.id, timestamp)
+
 	request := &proto.ClientRequest{
 		Transaction: &proto.Transaction{
 			FromClientId: c.id,
@@ -224,11 +232,16 @@ func (c *Client) SubmitTransaction(ctx context.Context, paxosClient proto.PaxosC
 		ClientId:  c.id,
 	}
 
-	reply, err := paxosClient.Request(ctx, request)
+	_, err := paxosClient.Request(ctx, request)
 	if err != nil {
 		return nil, fmt.Errorf("Client %s, failed to submit transaction: %w", c.id, err)
 	}
-	return reply, nil
+	select {
+	case reply := <-replyCh:
+		return reply, nil
+	case <-ctx.Done():
+		return nil, fmt.Errorf("timeout waiting for reply")
+	}
 }
 
 func fireTransactionsInParallel(transactions TransactionSet, clients map[string]*Client, nodes []string) {
@@ -416,7 +429,23 @@ func segmentAndRunTransactions(transactions TransactionSet, clients map[string]*
 
 func main() {
 	csvPath := flag.String("csv", "transactions.csv", "Path to the CSV file containing transactions")
+	listenerPort := flag.Int("listen", 50056, "Port for the client listener")
 	flag.Parse()
+
+	listenerAddress = fmt.Sprintf("localhost:%d", *listenerPort)
+	listener = NewResponseListener()
+	lis, err := net.Listen("tcp", fmt.Sprintf(":%d", *listenerPort))
+	if err != nil {
+		log.Fatalf("Failed to listen on port %d: %v", *listenerPort, err)
+	}
+	grpcServer := grpc.NewServer()
+	proto.RegisterClientListenerServer(grpcServer, listener)
+	log.Printf("Client Listener started on %s", listenerAddress)
+	go func() {
+		if err := grpcServer.Serve(lis); err != nil {
+			log.Fatalf("Failed to serve client listener: %v", err)
+		}
+	}()
 
 	clients := make(map[string]*Client)
 	for i := 0; i < 10; i++ {

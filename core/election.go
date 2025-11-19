@@ -7,7 +7,6 @@ import (
 	"log"
 	"math/rand"
 	pb "paxos/proto"
-	"sync"
 	"time"
 )
 
@@ -64,74 +63,25 @@ func (s *PaxosServer) startElection() {
 
 	s.CurrentBallot.BallotSequenceNumber++
 	s.CurrentBallot.ProcessId = s.Port
-	prepareRequest := &pb.PrepareRequest{
-		BallotNumber: s.CurrentBallot,
-	}
-	quorum := len(s.Peers)/2 + 1
-	var wg sync.WaitGroup
-	promises := make(chan *pb.Promise, len(s.Peers))
 
+	s.PreparePromises = make(map[int64][]*pb.Promise)
 	localLog, _ := s.GetAcceptLog()
-	promises <- &pb.Promise{
+	s.PreparePromises[s.CurrentBallot.BallotSequenceNumber] = append(s.PreparePromises[s.CurrentBallot.BallotSequenceNumber], &pb.Promise{
 		BallotNumber: s.CurrentBallot,
 		AcceptLog:    localLog,
-	}
+		NodeId:       s.NodeId,
+	})
 
-	minBallotKey := "ballot:promised"
-	currentBallotJSON, _ := json.Marshal(s.CurrentBallot)
-	currentBallotJSONStr := string(currentBallotJSON)
-	err := s.RedisClient.Set(context.Background(), minBallotKey, currentBallotJSONStr, 0).Err()
-	if err != nil {
-		log.Printf("[Node: %s] Failed to persist min_ballot to Redis: %v\n", s.NodeId, err)
+	prepareRequest := &pb.PrepareRequest{
+		BallotNumber: s.CurrentBallot,
+		NodeId:       s.NodeId,
 	}
 
 	for _, peerAddr := range s.Peers {
 		if peerAddr == s.NodeId {
 			continue
 		}
-		wg.Go(func() {
-			promise, err := s.sendPrepare(ctx, peerAddr, prepareRequest)
-			if err != nil {
-				log.Printf("[Node: %s] Error sending Prepare to %s: %v\n", s.NodeId, peerAddr, err)
-				//return
-			} else {
-				promises <- promise
-			}
-		})
-	}
-	wg.Wait()
-	close(promises)
-
-	var receivedPromises []*pb.Promise
-	for promise := range promises {
-		if promise == nil {
-			continue
-		}
-		receivedPromises = append(receivedPromises, promise)
-		for _, entry := range promise.GetAcceptLog() {
-			// check if key exists, put compare in separate function
-			if _, ok := s.AllAcceptedEntries[entry.GetAcceptSeq()]; ok {
-				if entry.GetAcceptNum().GetBallotSequenceNumber() > s.AllAcceptedEntries[entry.GetAcceptSeq()].GetAcceptNum().GetBallotSequenceNumber() || (entry.GetAcceptNum().GetBallotSequenceNumber() == s.AllAcceptedEntries[entry.GetAcceptSeq()].GetAcceptNum().GetBallotSequenceNumber() && entry.GetAcceptNum().GetProcessId() > s.AllAcceptedEntries[entry.GetAcceptSeq()].GetAcceptNum().GetProcessId()) {
-					s.AllAcceptedEntries[entry.GetAcceptSeq()] = entry
-					if entry.GetAcceptSeq() > s.HighAcceptedSequenceNumber {
-						s.HighAcceptedSequenceNumber = entry.GetAcceptSeq()
-					}
-				}
-				continue
-			}
-			s.AllAcceptedEntries[entry.GetAcceptSeq()] = entry
-			if entry.GetAcceptSeq() > s.HighAcceptedSequenceNumber {
-				s.HighAcceptedSequenceNumber = entry.GetAcceptSeq()
-			}
-		}
-	}
-	if len(receivedPromises) >= quorum {
-		log.Printf("[Node: %s] Quorum of promises received.\n", s.NodeId)
-		s.BecomeLeader()
-	} else {
-		log.Printf("[Node: %s] Quorum of promises not received.\n", s.NodeId)
-		s.State = Follower
-		s.ResetElectionTimer()
+		go s.sendPrepare(ctx, peerAddr, prepareRequest)
 	}
 }
 
@@ -185,13 +135,13 @@ func (s *PaxosServer) startHearBeat() {
 }
 
 func (s *PaxosServer) SendHeartBeat(peer string) {
-	client := s.Connections[peer]
-	_, err := client.HeartBeat(context.Background(), &pb.HeartBeatRequest{})
-	if err != nil {
-		// log.Printf("[Node: %s] Error sending hearbeat to %s: %v\n", s.NodeId, peer, err)
+	s.Mu.RLock()
+	client, ok := s.Connections[peer]
+	s.Mu.RUnlock()
+	if !ok {
 		return
 	}
-	//log.Printf("[Node: %s] Sent hearbeat to %s\n", s.NodeId, peer)
+	client.HeartBeat(context.Background(), &pb.HeartBeatRequest{})
 }
 
 func (s *PaxosServer) BecomeFollower() {

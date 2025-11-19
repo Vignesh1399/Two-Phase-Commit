@@ -7,8 +7,9 @@ import (
 	"log"
 	pb "paxos/proto"
 	"paxos/utils"
-	"sync"
 	"time"
+
+	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 func (s *PaxosServer) ProposeNewView() {
@@ -71,69 +72,34 @@ func (s *PaxosServer) ProposeNewView() {
 		BallotNumber: s.CurrentBallot,
 		AcceptLog:    newViewLog,
 	}
-	quorum := len(s.Peers)/2 + 1
-	responses := make(chan *pb.NewViewResponse, len(s.Peers))
-	var wg sync.WaitGroup
+
+	if s.NewViewAcks == nil {
+		s.NewViewAcks = make(map[int64][]*pb.Accepted)
+	}
+
 	for _, peerAddr := range s.Peers {
 		if peerAddr == s.NodeId {
 			continue
 		}
-		wg.Go(func() {
-			resp, err := s.sendNewViewRPC(peerAddr, newViewReq)
-			if err != nil {
-				return
-			}
-			responses <- resp
-		})
-	}
-	wg.Wait()
-	close(responses)
-	acceptedCount := 1 // Leader always accepts its own view
-	for resp := range responses {
-		if resp != nil {
-			acceptedCount++
-		}
-	}
-
-	if acceptedCount >= quorum {
-		log.Printf("[Node: %s] NewView accepted by quorum (%d/%d). Broadcasting commits.", s.NodeId, acceptedCount, len(s.Peers))
-		for seq := int64(1); seq <= s.HighAcceptedSequenceNumber; seq++ {
-			entry := s.AllAcceptedEntries[seq]
-			commitReq := &pb.CommitRequest{
-				BallotNumber:   s.CurrentBallot,
-				SequenceNumber: seq,
-				Message:        entry.GetAcceptVal(),
-			}
-			for _, peerAddr := range s.Peers {
-				go s.sendCommit(context.Background(), peerAddr, commitReq)
-			}
-		}
-	} else {
-		log.Printf("[Node: %s] Quorum FAILED for NewView (%d/%d). Stepping down.", s.NodeId, acceptedCount, len(s.Peers))
-		s.State = Follower
-		s.ResetElectionTimer()
+		go s.sendNewView(peerAddr, newViewReq)
 	}
 }
 
-func (s *PaxosServer) sendNewViewRPC(peer string, req *pb.NewViewRequest) (*pb.NewViewResponse, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-
-	client := s.Connections[peer]
-	resp, err := client.NewView(ctx, req)
-	if err != nil {
-		log.Printf("[Node: %s] Error sending NewView to %s: %v\n", s.NodeId, peer, err)
-		return nil, err
+func (s *PaxosServer) sendNewView(peer string, req *pb.NewViewRequest) {
+	s.Mu.RLock()
+	client, ok := s.Connections[peer]
+	s.Mu.RUnlock()
+	if !ok {
+		return
 	}
-	return resp, nil
-
+	client.NewView(context.Background(), req)
 }
 
-func (s *PaxosServer) NewView(ctx context.Context, request *pb.NewViewRequest) (*pb.NewViewResponse, error) {
+func (s *PaxosServer) NewView(ctx context.Context, request *pb.NewViewRequest) (*emptypb.Empty, error) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 	if IsDead(s.State) {
-		return &pb.NewViewResponse{}, fmt.Errorf("node %s is dead, cannot process commit", s.NodeId)
+		return &emptypb.Empty{}, fmt.Errorf("node %s is dead, cannot process commit", s.NodeId)
 	}
 
 	// add to log
@@ -152,26 +118,13 @@ func (s *PaxosServer) NewView(ctx context.Context, request *pb.NewViewRequest) (
 	s.CurrentBallot = request.GetBallotNumber()
 	s.ResetElectionTimer()
 
-	var acceptedAcks []*pb.Accepted
+	var acceptedLog []*pb.Accepted
 	for _, acceptEntry := range request.GetAcceptLog() {
 		acceptLogKey := fmt.Sprintf("accept_log:%d", acceptEntry.GetAcceptSeq())
-		entry := &pb.AcceptLogEntry{
-			AcceptNum: acceptEntry.GetAcceptNum(),
-			AcceptVal: acceptEntry.GetAcceptVal(),
-			AcceptSeq: acceptEntry.GetAcceptSeq(),
-		}
-		entryJSON, err := json.Marshal(entry)
-		if err != nil {
-			log.Printf("[Node: %s] Failed to marshal accept log entry for seq %d: %v", s.NodeId, entry.AcceptSeq, err)
-			continue
-		}
-		err = s.RedisClient.Set(ctx, acceptLogKey, string(entryJSON), 0).Err()
-		if err != nil {
-			log.Printf("[Node: %s] Failed to write accept log for seq %d to Redis: %v", s.NodeId, entry.AcceptSeq, err)
-			continue
-		}
+		entryJSON, _ := json.Marshal(acceptEntry)
+		s.RedisClient.Set(ctx, acceptLogKey, string(entryJSON), 0)
 
-		acceptedAcks = append(acceptedAcks, &pb.Accepted{
+		acceptedLog = append(acceptedLog, &pb.Accepted{
 			BallotNumber:   acceptEntry.GetAcceptNum(),
 			SequenceNumber: acceptEntry.GetAcceptSeq(),
 			Message:        acceptEntry.GetAcceptVal(),
@@ -179,5 +132,25 @@ func (s *PaxosServer) NewView(ctx context.Context, request *pb.NewViewRequest) (
 		})
 	}
 
-	return &pb.NewViewResponse{AcceptedLog: acceptedAcks, NodeId: s.NodeId}, nil
+	resp := &pb.NewViewResponse{AcceptedLog: acceptedLog, NodeId: s.NodeId}
+	go s.sendNewViewReply(request.GetNodeId(), resp)
+	return &emptypb.Empty{}, nil
+}
+
+func (s *PaxosServer) sendNewViewReply(peer string, resp *pb.NewViewResponse) {
+	s.Mu.RLock()
+	client, ok := s.Connections[peer]
+	s.Mu.RUnlock()
+	if !ok {
+		return
+	}
+	client.NewViewReply(context.Background(), resp)
+}
+
+func (s *PaxosServer) NewViewReply(ctx context.Context, resp *pb.NewViewResponse) (*emptypb.Empty, error) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+
+	log.Printf("Received NewViewReply from %s", resp.GetNodeId())
+	return &emptypb.Empty{}, nil
 }

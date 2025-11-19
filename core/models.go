@@ -82,23 +82,33 @@ func (s *PaxosServer) updateLastReplyTimestamp(clientId string, timestamp int64)
 
 type PaxosServer struct {
 	pb.UnimplementedPaxosServer
-	RedisClient                *redis.Client
-	Mu                         sync.Mutex
-	LastExecSeq                int64
-	Pending                    map[int64]*pb.ClientRequest
-	NodeId                     string
-	Peers                      []string
-	CurrentBallot              *pb.BallotNum
-	ElectionTimer              *time.Timer
-	State                      ServerState
-	LastPrepareReceived        time.Time
-	Port                       int64
+	RedisClient *redis.Client
+	Mu          sync.RWMutex
+
+	NodeId        string
+	Port          int64
+	CurrentBallot *pb.BallotNum
+	Log           []string
+
+	ElectionTimer       *time.Timer
+	State               ServerState
+	Peers               []string
+	LastPrepareReceived time.Time
+	Connections         map[string]pb.PaxosClient
+
+	NextIndex  map[string]int64
+	MatchIndex map[string]int64
+
 	AllAcceptedEntries         map[int64]*pb.AcceptLogEntry
 	HighAcceptedSequenceNumber int64
-	Log                        []string
 	RequestState               map[int64]RequestState
 	NewViewLog                 []string
-	Connections                map[string]pb.PaxosClient
-	LastReplyTimestamp         map[string]int64
-	ExecWaiters                map[int64]chan bool
+	LastExecSeq                int64
+	Pending                    map[int64]*pb.ClientRequest
+
+	ExecWaiters        map[int64]chan bool
+	PreparePromises    map[int64][]*pb.Promise
+	AcceptVotes        map[int64]map[string]bool
+	NewViewAcks        map[int64][]*pb.Accepted
+	LastReplyTimestamp map[string]int64
 }

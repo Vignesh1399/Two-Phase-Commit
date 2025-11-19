@@ -10,17 +10,19 @@ import (
 	"paxos/utils"
 
 	"github.com/redis/go-redis/v9"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
 
-func (s *PaxosServer) Accept(ctx context.Context, request *pb.AcceptRequest) (*pb.Accepted, error) {
+func (s *PaxosServer) Accept(ctx context.Context, request *pb.AcceptRequest) (*emptypb.Empty, error) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 	if IsDead(s.State) {
-		return &pb.Accepted{}, fmt.Errorf("node %s is dead, cannot process request", s.NodeId)
+		return &emptypb.Empty{}, fmt.Errorf("node %s is dead, cannot process request", s.NodeId)
 	}
 	s.ResetElectionTimer()
 	requestStr := fmt.Sprintf("%+v", request)
 	s.Log = append(s.Log, requestStr)
+
 	promisedBallotKey := "ballot:promised"
 	promisedBallotJSON, err := s.RedisClient.Get(ctx, promisedBallotKey).Result()
 
@@ -40,9 +42,8 @@ func (s *PaxosServer) Accept(ctx context.Context, request *pb.AcceptRequest) (*p
 	}
 
 	if !utils.IsBallotGreaterThanEqual(request.GetBallotNumber(), promisedBallot) {
-		msg := fmt.Sprintf("Rejected ACCEPT: ballot %v is older than promised ballot %v", request.GetBallotNumber(), promisedBallot)
-		log.Println(msg)
-		return nil, fmt.Errorf("%s", msg)
+		log.Printf("[Node: %s] Rejected ACCEPT: ballot %v is older than promised ballot %v\n", s.NodeId, request.GetBallotNumber(), promisedBallot)
+		return &emptypb.Empty{}, nil
 	}
 	acceptLogKey := fmt.Sprintf("accept_log:%d", request.GetSequenceNumber())
 
@@ -62,45 +63,126 @@ func (s *PaxosServer) Accept(ctx context.Context, request *pb.AcceptRequest) (*p
 	}
 	log.Printf("Accepted proposal for seq %d with ballot %v\n", request.GetSequenceNumber(), request.GetBallotNumber())
 
-	return &pb.Accepted{
+	accepted := &pb.Accepted{
 		BallotNumber:   request.GetBallotNumber(),
 		SequenceNumber: request.GetSequenceNumber(),
 		Message:        request.GetMessage(),
 		NodeId:         s.NodeId,
-	}, nil
+	}
+	go s.sendAcceptReply(request.GetNodeId(), accepted)
+
+	return &emptypb.Empty{}, nil
 }
 
-func (s *PaxosServer) sendAccept(ctx context.Context, peer string, request *pb.AcceptRequest) (*pb.Accepted, error) {
-
-	client := s.Connections[peer]
-
-	accepted, err := client.Accept(ctx, request)
-	if err != nil {
-		return nil, fmt.Errorf("could not get acceptance from %s: %w", peer, err)
+func (s *PaxosServer) AcceptReply(ctx context.Context, accepted *pb.Accepted) (*emptypb.Empty, error) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	if IsDead(s.State) {
+		return &emptypb.Empty{}, fmt.Errorf("node %s is dead, cannot process request", s.NodeId)
 	}
-	return accepted, nil
 
-}
-
-func (s *PaxosServer) BroadcastAcceptAndWaitForVotes(ctx context.Context, request *pb.AcceptRequest) int {
-	responses := make(chan *pb.Accepted, len(s.Peers))
-	for _, peerAddr := range s.Peers {
-		go func(peer string) {
-			accepted, err := s.sendAccept(ctx, peer, request)
-			if err != nil {
-				log.Printf("[Node: %s] Error sending Accept to %s: %v\n", s.NodeId, peer, err)
-				responses <- nil
-				return
-			}
-			responses <- accepted
-		}(peerAddr)
+	if s.State != Leader {
+		log.Printf("[Node: %s] Not a leader, ignoring accept reply\n", s.NodeId)
+		return &emptypb.Empty{}, nil
 	}
-	var acceptedCount int = 0
-	for i := 0; i < len(s.Peers); i++ {
-		resp := <-responses
-		if resp != nil {
-			acceptedCount++
+
+	if s.State != Leader {
+		log.Printf("[Node: %s] Not a leader, ignoring accept reply\n", s.NodeId)
+		return &emptypb.Empty{}, nil
+	}
+
+	seq := accepted.GetSequenceNumber()
+	if s.RequestState[seq] == Committed || s.RequestState[seq] == Executed {
+		return &emptypb.Empty{}, nil
+	}
+
+	if s.AcceptVotes == nil {
+		s.AcceptVotes = make(map[int64]map[string]bool)
+	}
+	if s.AcceptVotes[seq] == nil {
+		s.AcceptVotes[seq] = make(map[string]bool)
+	}
+
+	s.AcceptVotes[seq][accepted.GetNodeId()] = true
+	voteCount := len(s.AcceptVotes[seq])
+	quorum := len(s.Peers)/2 + 1
+
+	if voteCount >= quorum {
+		log.Printf("[Node: %s] Quorum reached for seq %d. Committing.", s.NodeId, seq)
+		s.RequestState[seq] = Committed
+
+		// Commit Locally / Trigger Execution
+		s.commitAndNotify(seq, accepted.GetMessage())
+
+		// Broadcast Commit
+		commitReq := &pb.CommitRequest{
+			BallotNumber:   s.CurrentBallot,
+			SequenceNumber: seq,
+			Message:        accepted.GetMessage(),
+		}
+		for _, peerAddr := range s.Peers {
+			go s.sendCommit(context.Background(), peerAddr, commitReq)
 		}
 	}
-	return acceptedCount
+
+	return &emptypb.Empty{}, nil
+}
+
+func (s *PaxosServer) BroadcastAccept(ctx context.Context, request *pb.AcceptRequest) {
+	s.Mu.Lock()
+	if s.AcceptVotes == nil {
+		s.AcceptVotes = make(map[int64]map[string]bool)
+	}
+	if s.AcceptVotes[request.SequenceNumber] == nil {
+		s.AcceptVotes[request.SequenceNumber] = make(map[string]bool)
+	}
+	s.AcceptVotes[request.SequenceNumber][s.NodeId] = true
+	s.Mu.Unlock()
+
+	for _, peerAddr := range s.Peers {
+		if peerAddr == s.NodeId {
+			continue
+		}
+		go s.sendAccept(ctx, peerAddr, request)
+	}
+}
+
+func (s *PaxosServer) commitAndNotify(seq int64, msg *pb.ClientRequest) {
+
+	if ch, ok := s.ExecWaiters[seq]; ok {
+		select {
+		case ch <- true:
+		default:
+		}
+		close(ch)
+		delete(s.ExecWaiters, seq)
+	}
+}
+
+func (s *PaxosServer) sendAccept(ctx context.Context, peer string, request *pb.AcceptRequest) {
+	s.Mu.RLock()
+	client, ok := s.Connections[peer]
+	s.Mu.RUnlock()
+	if !ok {
+		return
+	}
+
+	_, err := client.Accept(ctx, request)
+	if err != nil {
+		log.Printf("Error sending Accept to %s: %v", peer, err)
+	}
+}
+
+func (s *PaxosServer) sendAcceptReply(peer string, accepted *pb.Accepted) {
+	s.Mu.RLock()
+	client, ok := s.Connections[peer]
+	s.Mu.RUnlock()
+	if !ok {
+		return
+	}
+
+	_, err := client.AcceptReply(context.Background(), accepted)
+	if err != nil {
+		log.Printf("Error sending AcceptReply to %s: %v", peer, err)
+	}
 }

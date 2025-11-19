@@ -47,24 +47,34 @@ func main() {
 		"localhost:50055",
 	}
 	ps := &core.PaxosServer{
-		RedisClient:                rdb,
+		RedisClient: rdb,
+
+		NodeId:        nodeId,
+		Port:          int64(*port),
+		CurrentBallot: nil,
+		Log:           make([]string, 0),
+
+		State:               core.Starting,
+		Peers:               peers,
+		Connections:         make(map[string]pb.PaxosClient),
+		ElectionTimer:       nil,
+		LastPrepareReceived: time.Now(),
+
+		NextIndex:  make(map[string]int64),
+		MatchIndex: make(map[string]int64),
+
+		AllAcceptedEntries:         make(map[int64]*pb.AcceptLogEntry),
+		HighAcceptedSequenceNumber: 0,
+		NewViewLog:                 make([]string, 0),
+		RequestState:               make(map[int64]core.RequestState),
 		LastExecSeq:                0,
 		Pending:                    make(map[int64]*pb.ClientRequest),
-		State:                      core.Starting,
-		HighAcceptedSequenceNumber: 0,
-		CurrentBallot:              nil,
-		Peers:                      peers,
-		NodeId:                     nodeId,
-		Port:                       int64(*port),
-		LastPrepareReceived:        time.Now(),
-		AllAcceptedEntries:         make(map[int64]*pb.AcceptLogEntry),
-		Log:                        make([]string, 0),
-		RequestState:               make(map[int64]core.RequestState),
-		NewViewLog:                 make([]string, 0),
-		ElectionTimer:              nil,
-		Connections:                make(map[string]pb.PaxosClient),
-		LastReplyTimestamp:         make(map[string]int64),
-		ExecWaiters:                make(map[int64]chan bool),
+
+		ExecWaiters:        make(map[int64]chan bool),
+		PreparePromises:    make(map[int64][]*pb.Promise),
+		AcceptVotes:        make(map[int64]map[string]bool),
+		NewViewAcks:        make(map[int64][]*pb.Accepted),
+		LastReplyTimestamp: make(map[string]int64),
 	}
 
 	for _, peer := range peers {
