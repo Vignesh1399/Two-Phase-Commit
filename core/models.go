@@ -96,9 +96,6 @@ type PaxosServer struct {
 	LastPrepareReceived time.Time
 	Connections         map[string]pb.PaxosClient
 
-	NextIndex  map[string]int64
-	MatchIndex map[string]int64
-
 	AllAcceptedEntries         map[int64]*pb.AcceptLogEntry
 	HighAcceptedSequenceNumber int64
 	RequestState               map[int64]RequestState

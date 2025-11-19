@@ -18,6 +18,11 @@ func (s *PaxosServer) ResetElectionTimer() {
 	if s.ElectionTimer != nil {
 		s.ElectionTimer.Stop()
 	}
+
+	if s.State == Leader {
+		return
+	}
+
 	s.ElectionTimer = time.AfterFunc(te, func() {
 		s.handleElectionTimeout()
 	})
@@ -29,7 +34,7 @@ func (s *PaxosServer) handleElectionTimeout() {
 
 	if time.Since(s.LastPrepareReceived) < tp {
 		log.Printf("[Node: %s] received a Prepare message recently.\n", s.NodeId)
-		//s.ResetElectionTimer()
+		s.ResetElectionTimer()
 		return
 	}
 
@@ -39,13 +44,17 @@ func (s *PaxosServer) handleElectionTimeout() {
 func (s *PaxosServer) startElection() {
 	// lock grabbed by the caller
 	s.State = Candidate
+	s.LastPrepareReceived = time.Now()
+
 	log.Printf("[Node: %s] Starting new election.\n", s.NodeId)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel() // Important: ensures the context is cleaned up
+
+	// Use background context for Redis operations
+	redisCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
 
 	if s.CurrentBallot == nil {
 		minBallotKey := "ballot:promised"
-		ballotJSON, err := s.RedisClient.Get(ctx, minBallotKey).Result()
+		ballotJSON, err := s.RedisClient.Get(redisCtx, minBallotKey).Result()
 		// Ballot json str to Ballot object
 		var lastBallot *pb.BallotNum
 		if err == nil {
@@ -72,6 +81,8 @@ func (s *PaxosServer) startElection() {
 		NodeId:       s.NodeId,
 	})
 
+	s.ResetElectionTimer()
+
 	prepareRequest := &pb.PrepareRequest{
 		BallotNumber: s.CurrentBallot,
 		NodeId:       s.NodeId,
@@ -88,9 +99,12 @@ func (s *PaxosServer) startElection() {
 func (s *PaxosServer) BecomeLeader() {
 	// just send new view don't wait for accpet log to be written
 	s.State = Leader
+
+	s.ResetElectionTimer()
+
 	log.Printf("\n[Node: %s] Became Leader with ballot %v\n\n", s.NodeId, s.CurrentBallot)
 	go s.startHearBeat()
-	s.ProposeNewView()
+	go s.ProposeNewView()
 	//log.Printf("\n[Node: %s] Became Leader with ballot %v\n\n", s.NodeId, s.CurrentBallot)
 	//go s.startHearBeat()
 }
@@ -103,6 +117,11 @@ func (s *PaxosServer) HeartBeat(ctx context.Context, request *pb.HeartBeatReques
 	if IsDead(s.State) {
 		return &pb.HeartBeatResponse{}, fmt.Errorf("node %s is dead, cannot process request", s.NodeId)
 	}
+
+	if s.State == Candidate || s.State == Leader {
+		s.State = Follower
+	}
+
 	s.ResetElectionTimer()
 	s.LastPrepareReceived = time.Now()
 	return &pb.HeartBeatResponse{}, nil

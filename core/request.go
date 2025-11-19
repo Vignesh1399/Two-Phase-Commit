@@ -19,7 +19,6 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 	}
 	if s.State == Starting {
 		s.Mu.RUnlock()
-		go func() { s.Mu.Lock(); s.startElection(); s.Mu.Unlock() }()
 		return &emptypb.Empty{}, fmt.Errorf("node starting")
 	}
 	if s.State != Leader {

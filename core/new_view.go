@@ -13,15 +13,15 @@ import (
 )
 
 func (s *PaxosServer) ProposeNewView() {
-	// lock grabbed by caller
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+
 	log.Printf("[Node: %s] Becoming leader. Building and proposing a new view to synchronize logs.", s.NodeId)
 	var newViewLog []*pb.AcceptLogEntry
 
-	s.Mu.Lock() // modify should happen after grabbing a lock
 	if s.AcceptVotes == nil {
 		s.AcceptVotes = make(map[int64]map[string]bool)
 	}
-	s.Mu.Unlock()
 
 	for seq := int64(1); seq <= s.HighAcceptedSequenceNumber; seq++ {
 		var messageToPropose *pb.ClientRequest

@@ -60,9 +60,6 @@ func main() {
 		ElectionTimer:       nil,
 		LastPrepareReceived: time.Now(),
 
-		NextIndex:  make(map[string]int64),
-		MatchIndex: make(map[string]int64),
-
 		AllAcceptedEntries:         make(map[int64]*pb.AcceptLogEntry),
 		HighAcceptedSequenceNumber: 0,
 		NewViewLog:                 make([]string, 0),
@@ -88,6 +85,9 @@ func main() {
 	}
 
 	pb.RegisterPaxosServer(s, ps)
+
+	log.Printf("[Node: %s] Server initialized. Resetting election timer to start consensus lifecycle.\n", ps.NodeId)
+	ps.ResetElectionTimer()
 
 	log.Println("server listening at", lis.Addr())
 	go func() {
