@@ -228,8 +228,9 @@ func (c *Client) SubmitTransaction(ctx context.Context, paxosClient proto.PaxosC
 			ToClientId:   toId,
 			Amount:       amount,
 		},
-		Timestamp: timestamp,
-		ClientId:  c.id,
+		Timestamp:    timestamp,
+		ClientId:     c.id,
+		ReplyAddress: listenerAddress,
 	}
 
 	_, err := paxosClient.Request(ctx, request)
