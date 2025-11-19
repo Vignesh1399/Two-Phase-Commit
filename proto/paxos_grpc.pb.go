@@ -27,7 +27,6 @@ const (
 	Paxos_Prepare_FullMethodName        = "/Paxos/Prepare"
 	Paxos_PrepareReply_FullMethodName   = "/Paxos/PrepareReply"
 	Paxos_NewView_FullMethodName        = "/Paxos/NewView"
-	Paxos_NewViewReply_FullMethodName   = "/Paxos/NewViewReply"
 	Paxos_HeartBeat_FullMethodName      = "/Paxos/HeartBeat"
 	Paxos_KillRessurrect_FullMethodName = "/Paxos/KillRessurrect"
 	Paxos_PrintDB_FullMethodName        = "/Paxos/PrintDB"
@@ -48,7 +47,6 @@ type PaxosClient interface {
 	Prepare(ctx context.Context, in *PrepareRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	PrepareReply(ctx context.Context, in *Promise, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	NewView(ctx context.Context, in *NewViewRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
-	NewViewReply(ctx context.Context, in *NewViewResponse, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	HeartBeat(ctx context.Context, in *HeartBeatRequest, opts ...grpc.CallOption) (*HeartBeatResponse, error)
 	KillRessurrect(ctx context.Context, in *KillRessurrectRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	PrintDB(ctx context.Context, in *PrintDBRequest, opts ...grpc.CallOption) (*PrintDBResponse, error)
@@ -136,16 +134,6 @@ func (c *paxosClient) NewView(ctx context.Context, in *NewViewRequest, opts ...g
 	return out, nil
 }
 
-func (c *paxosClient) NewViewReply(ctx context.Context, in *NewViewResponse, opts ...grpc.CallOption) (*emptypb.Empty, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(emptypb.Empty)
-	err := c.cc.Invoke(ctx, Paxos_NewViewReply_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 func (c *paxosClient) HeartBeat(ctx context.Context, in *HeartBeatRequest, opts ...grpc.CallOption) (*HeartBeatResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(HeartBeatResponse)
@@ -227,7 +215,6 @@ type PaxosServer interface {
 	Prepare(context.Context, *PrepareRequest) (*emptypb.Empty, error)
 	PrepareReply(context.Context, *Promise) (*emptypb.Empty, error)
 	NewView(context.Context, *NewViewRequest) (*emptypb.Empty, error)
-	NewViewReply(context.Context, *NewViewResponse) (*emptypb.Empty, error)
 	HeartBeat(context.Context, *HeartBeatRequest) (*HeartBeatResponse, error)
 	KillRessurrect(context.Context, *KillRessurrectRequest) (*emptypb.Empty, error)
 	PrintDB(context.Context, *PrintDBRequest) (*PrintDBResponse, error)
@@ -265,9 +252,6 @@ func (UnimplementedPaxosServer) PrepareReply(context.Context, *Promise) (*emptyp
 }
 func (UnimplementedPaxosServer) NewView(context.Context, *NewViewRequest) (*emptypb.Empty, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method NewView not implemented")
-}
-func (UnimplementedPaxosServer) NewViewReply(context.Context, *NewViewResponse) (*emptypb.Empty, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method NewViewReply not implemented")
 }
 func (UnimplementedPaxosServer) HeartBeat(context.Context, *HeartBeatRequest) (*HeartBeatResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method HeartBeat not implemented")
@@ -437,24 +421,6 @@ func _Paxos_NewView_Handler(srv interface{}, ctx context.Context, dec func(inter
 	return interceptor(ctx, in, info, handler)
 }
 
-func _Paxos_NewViewReply_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(NewViewResponse)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(PaxosServer).NewViewReply(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: Paxos_NewViewReply_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(PaxosServer).NewViewReply(ctx, req.(*NewViewResponse))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
 func _Paxos_HeartBeat_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(HeartBeatRequest)
 	if err := dec(in); err != nil {
@@ -615,10 +581,6 @@ var Paxos_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "NewView",
 			Handler:    _Paxos_NewView_Handler,
-		},
-		{
-			MethodName: "NewViewReply",
-			Handler:    _Paxos_NewViewReply_Handler,
 		},
 		{
 			MethodName: "HeartBeat",

@@ -24,7 +24,7 @@ func (s *PaxosServer) Accept(ctx context.Context, request *pb.AcceptRequest) (*e
 	s.Log = append(s.Log, requestStr)
 
 	promisedBallotKey := "ballot:promised"
-	promisedBallotJSON, err := s.RedisClient.Get(ctx, promisedBallotKey).Result()
+	promisedBallotJSON, err := s.RedisClient.Get(context.Background(), promisedBallotKey).Result()
 
 	var promisedBallot *pb.BallotNum
 	if err == redis.Nil {
@@ -57,7 +57,7 @@ func (s *PaxosServer) Accept(ctx context.Context, request *pb.AcceptRequest) (*e
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal accept log entry: %w", err)
 	}
-	err = s.RedisClient.Set(ctx, acceptLogKey, entryJSONStr, 0).Err()
+	err = s.RedisClient.Set(context.Background(), acceptLogKey, entryJSONStr, 0).Err()
 	if err != nil {
 		return nil, fmt.Errorf("failed to write to accept log in redis: %w", err)
 	}
@@ -143,7 +143,7 @@ func (s *PaxosServer) BroadcastAccept(ctx context.Context, request *pb.AcceptReq
 		if peerAddr == s.NodeId {
 			continue
 		}
-		go s.sendAccept(ctx, peerAddr, request)
+		go s.sendAccept(context.Background(), peerAddr, request)
 	}
 }
 

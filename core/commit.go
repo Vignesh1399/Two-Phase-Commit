@@ -58,7 +58,7 @@ func (s *PaxosServer) Commit(ctx context.Context, request *pb.CommitRequest) (*e
 		if !ok {
 			break
 		}
-		err := s.executeTransaction(ctx, nextSeq, msgToExecute)
+		err := s.executeTransaction(context.Background(), nextSeq, msgToExecute)
 		if err != nil {
 			log.Println("Failed to execute transaction:", "sequence number", seq, "error", err)
 			return nil, fmt.Errorf("failed to execute transaction: %v", err)

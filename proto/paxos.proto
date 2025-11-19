@@ -127,7 +127,6 @@ service Paxos {
   rpc PrepareReply(Promise) returns (google.protobuf.Empty) {}
 
   rpc NewView(NewViewRequest) returns (google.protobuf.Empty) {}
-  rpc NewViewReply(NewViewResponse) returns (google.protobuf.Empty) {}
   
   rpc HeartBeat(HeartBeatRequest) returns (HeartBeatResponse) {}
   

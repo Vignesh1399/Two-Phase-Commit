@@ -16,6 +16,13 @@ func (s *PaxosServer) ProposeNewView() {
 	// lock grabbed by caller
 	log.Printf("[Node: %s] Becoming leader. Building and proposing a new view to synchronize logs.", s.NodeId)
 	var newViewLog []*pb.AcceptLogEntry
+
+	s.Mu.Lock() // modify should happen after grabbing a lock
+	if s.AcceptVotes == nil {
+		s.AcceptVotes = make(map[int64]map[string]bool)
+	}
+	s.Mu.Unlock()
+
 	for seq := int64(1); seq <= s.HighAcceptedSequenceNumber; seq++ {
 		var messageToPropose *pb.ClientRequest
 		entry, hasEntry := s.AllAcceptedEntries[seq]
@@ -38,13 +45,21 @@ func (s *PaxosServer) ProposeNewView() {
 				AcceptSeq: seq,
 			}
 		}
-		acceptReq := &pb.AcceptLogEntry{
+
+		s.RequestState[seq] = Accepted
+
+		if s.AcceptVotes[seq] == nil {
+			s.AcceptVotes[seq] = make(map[string]bool)
+		}
+		s.AcceptVotes[seq][s.NodeId] = true
+
+		newViewLog = append(newViewLog, &pb.AcceptLogEntry{
 			AcceptNum: s.CurrentBallot,
 			AcceptSeq: seq,
 			AcceptVal: messageToPropose,
-		}
-		newViewLog = append(newViewLog, acceptReq)
+		})
 	}
+
 	if len(newViewLog) == 0 {
 		log.Printf("[Node: %s] Logs are already synchronized. No NewView needed.", s.NodeId)
 		return
@@ -71,12 +86,10 @@ func (s *PaxosServer) ProposeNewView() {
 	newViewReq := &pb.NewViewRequest{
 		BallotNumber: s.CurrentBallot,
 		AcceptLog:    newViewLog,
+		NodeId:       s.NodeId,
 	}
 
-	if s.NewViewAcks == nil {
-		s.NewViewAcks = make(map[int64][]*pb.Accepted)
-	}
-
+	log.Printf("[Node: %s] NewView proposed. Waiting for Accepted messages from backups.", s.NodeId)
 	for _, peerAddr := range s.Peers {
 		if peerAddr == s.NodeId {
 			continue
@@ -117,40 +130,28 @@ func (s *PaxosServer) NewView(ctx context.Context, request *pb.NewViewRequest) (
 	}
 	s.CurrentBallot = request.GetBallotNumber()
 	s.ResetElectionTimer()
+	leaderId := request.GetNodeId()
 
-	var acceptedLog []*pb.Accepted
 	for _, acceptEntry := range request.GetAcceptLog() {
 		acceptLogKey := fmt.Sprintf("accept_log:%d", acceptEntry.GetAcceptSeq())
 		entryJSON, _ := json.Marshal(acceptEntry)
 		s.RedisClient.Set(ctx, acceptLogKey, string(entryJSON), 0)
 
-		acceptedLog = append(acceptedLog, &pb.Accepted{
+		s.AllAcceptedEntries[acceptEntry.GetAcceptSeq()] = acceptEntry
+		if acceptEntry.GetAcceptSeq() > s.HighAcceptedSequenceNumber {
+			s.HighAcceptedSequenceNumber = acceptEntry.GetAcceptSeq()
+		}
+
+		// Construct Accepted message
+		accepted := &pb.Accepted{
 			BallotNumber:   acceptEntry.GetAcceptNum(),
 			SequenceNumber: acceptEntry.GetAcceptSeq(),
 			Message:        acceptEntry.GetAcceptVal(),
 			NodeId:         s.NodeId,
-		})
+		}
+
+		go s.sendAcceptReply(leaderId, accepted)
 	}
 
-	resp := &pb.NewViewResponse{AcceptedLog: acceptedLog, NodeId: s.NodeId}
-	go s.sendNewViewReply(request.GetNodeId(), resp)
-	return &emptypb.Empty{}, nil
-}
-
-func (s *PaxosServer) sendNewViewReply(peer string, resp *pb.NewViewResponse) {
-	s.Mu.RLock()
-	client, ok := s.Connections[peer]
-	s.Mu.RUnlock()
-	if !ok {
-		return
-	}
-	client.NewViewReply(context.Background(), resp)
-}
-
-func (s *PaxosServer) NewViewReply(ctx context.Context, resp *pb.NewViewResponse) (*emptypb.Empty, error) {
-	s.Mu.Lock()
-	defer s.Mu.Unlock()
-
-	log.Printf("Received NewViewReply from %s", resp.GetNodeId())
 	return &emptypb.Empty{}, nil
 }

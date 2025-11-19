@@ -1274,7 +1274,7 @@ const file_proto_paxos_proto_rawDesc = "" +
 	"\x13PrintStatusResponse\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\"\x13\n" +
 	"\x11KillLeaderRequest\"\x14\n" +
-	"\x12KillLeaderResponse2\xba\x06\n" +
+	"\x12KillLeaderResponse2\xfe\x05\n" +
 	"\x05Paxos\x123\n" +
 	"\aRequest\x12\x0e.ClientRequest\x1a\x16.google.protobuf.Empty\"\x00\x122\n" +
 	"\x06Accept\x12\x0e.AcceptRequest\x1a\x16.google.protobuf.Empty\"\x00\x122\n" +
@@ -1282,8 +1282,7 @@ const file_proto_paxos_proto_rawDesc = "" +
 	"\x06Commit\x12\x0e.CommitRequest\x1a\x16.google.protobuf.Empty\"\x00\x124\n" +
 	"\aPrepare\x12\x0f.PrepareRequest\x1a\x16.google.protobuf.Empty\"\x00\x122\n" +
 	"\fPrepareReply\x12\b.Promise\x1a\x16.google.protobuf.Empty\"\x00\x124\n" +
-	"\aNewView\x12\x0f.NewViewRequest\x1a\x16.google.protobuf.Empty\"\x00\x12:\n" +
-	"\fNewViewReply\x12\x10.NewViewResponse\x1a\x16.google.protobuf.Empty\"\x00\x124\n" +
+	"\aNewView\x12\x0f.NewViewRequest\x1a\x16.google.protobuf.Empty\"\x00\x124\n" +
 	"\tHeartBeat\x12\x11.HeartBeatRequest\x1a\x12.HeartBeatResponse\"\x00\x12B\n" +
 	"\x0eKillRessurrect\x12\x16.KillRessurrectRequest\x1a\x16.google.protobuf.Empty\"\x00\x12.\n" +
 	"\aPrintDB\x12\x0f.PrintDBRequest\x1a\x10.PrintDBResponse\"\x00\x121\n" +
@@ -1358,33 +1357,31 @@ var file_proto_paxos_proto_depIdxs = []int32{
 	7,  // 20: Paxos.Prepare:input_type -> PrepareRequest
 	9,  // 21: Paxos.PrepareReply:input_type -> Promise
 	10, // 22: Paxos.NewView:input_type -> NewViewRequest
-	11, // 23: Paxos.NewViewReply:input_type -> NewViewResponse
-	12, // 24: Paxos.HeartBeat:input_type -> HeartBeatRequest
-	14, // 25: Paxos.KillRessurrect:input_type -> KillRessurrectRequest
-	15, // 26: Paxos.PrintDB:input_type -> PrintDBRequest
-	17, // 27: Paxos.PrintLog:input_type -> PrintLogRequest
-	19, // 28: Paxos.PrintStatus:input_type -> PrintStatusRequest
-	17, // 29: Paxos.PrintView:input_type -> PrintLogRequest
-	21, // 30: Paxos.KillLeader:input_type -> KillLeaderRequest
-	3,  // 31: ClientListener.Reply:input_type -> ClientReply
-	23, // 32: Paxos.Request:output_type -> google.protobuf.Empty
-	23, // 33: Paxos.Accept:output_type -> google.protobuf.Empty
-	23, // 34: Paxos.AcceptReply:output_type -> google.protobuf.Empty
-	23, // 35: Paxos.Commit:output_type -> google.protobuf.Empty
-	23, // 36: Paxos.Prepare:output_type -> google.protobuf.Empty
-	23, // 37: Paxos.PrepareReply:output_type -> google.protobuf.Empty
-	23, // 38: Paxos.NewView:output_type -> google.protobuf.Empty
-	23, // 39: Paxos.NewViewReply:output_type -> google.protobuf.Empty
-	13, // 40: Paxos.HeartBeat:output_type -> HeartBeatResponse
-	23, // 41: Paxos.KillRessurrect:output_type -> google.protobuf.Empty
-	16, // 42: Paxos.PrintDB:output_type -> PrintDBResponse
-	18, // 43: Paxos.PrintLog:output_type -> PrintLogResponse
-	20, // 44: Paxos.PrintStatus:output_type -> PrintStatusResponse
-	18, // 45: Paxos.PrintView:output_type -> PrintLogResponse
-	22, // 46: Paxos.KillLeader:output_type -> KillLeaderResponse
-	23, // 47: ClientListener.Reply:output_type -> google.protobuf.Empty
-	32, // [32:48] is the sub-list for method output_type
-	16, // [16:32] is the sub-list for method input_type
+	12, // 23: Paxos.HeartBeat:input_type -> HeartBeatRequest
+	14, // 24: Paxos.KillRessurrect:input_type -> KillRessurrectRequest
+	15, // 25: Paxos.PrintDB:input_type -> PrintDBRequest
+	17, // 26: Paxos.PrintLog:input_type -> PrintLogRequest
+	19, // 27: Paxos.PrintStatus:input_type -> PrintStatusRequest
+	17, // 28: Paxos.PrintView:input_type -> PrintLogRequest
+	21, // 29: Paxos.KillLeader:input_type -> KillLeaderRequest
+	3,  // 30: ClientListener.Reply:input_type -> ClientReply
+	23, // 31: Paxos.Request:output_type -> google.protobuf.Empty
+	23, // 32: Paxos.Accept:output_type -> google.protobuf.Empty
+	23, // 33: Paxos.AcceptReply:output_type -> google.protobuf.Empty
+	23, // 34: Paxos.Commit:output_type -> google.protobuf.Empty
+	23, // 35: Paxos.Prepare:output_type -> google.protobuf.Empty
+	23, // 36: Paxos.PrepareReply:output_type -> google.protobuf.Empty
+	23, // 37: Paxos.NewView:output_type -> google.protobuf.Empty
+	13, // 38: Paxos.HeartBeat:output_type -> HeartBeatResponse
+	23, // 39: Paxos.KillRessurrect:output_type -> google.protobuf.Empty
+	16, // 40: Paxos.PrintDB:output_type -> PrintDBResponse
+	18, // 41: Paxos.PrintLog:output_type -> PrintLogResponse
+	20, // 42: Paxos.PrintStatus:output_type -> PrintStatusResponse
+	18, // 43: Paxos.PrintView:output_type -> PrintLogResponse
+	22, // 44: Paxos.KillLeader:output_type -> KillLeaderResponse
+	23, // 45: ClientListener.Reply:output_type -> google.protobuf.Empty
+	31, // [31:46] is the sub-list for method output_type
+	16, // [16:31] is the sub-list for method input_type
 	16, // [16:16] is the sub-list for extension type_name
 	16, // [16:16] is the sub-list for extension extendee
 	0,  // [0:16] is the sub-list for field type_name

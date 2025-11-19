@@ -81,7 +81,7 @@ func (s *PaxosServer) startElection() {
 		if peerAddr == s.NodeId {
 			continue
 		}
-		go s.sendPrepare(ctx, peerAddr, prepareRequest)
+		go s.sendPrepare(context.Background(), peerAddr, prepareRequest)
 	}
 }
 
