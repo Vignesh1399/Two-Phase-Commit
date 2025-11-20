@@ -29,6 +29,7 @@ type TransactionInfo struct {
 	fromId string
 	toId   string
 	amount int64
+	opType proto.OpType
 }
 
 type TransactionSet struct {
@@ -139,6 +140,16 @@ func readCSV(file *os.File) ([][]string, error) {
 }
 
 func parseTransactionString(txString string) (TransactionInfo, error) {
+	reRead := regexp.MustCompile(`\(([^,)]+)\)`)
+	readMatch := reRead.FindStringSubmatch(txString)
+
+	if len(readMatch) == 2 && !strings.Contains(txString, ",") {
+		return TransactionInfo{
+			fromId: strings.TrimSpace(readMatch[1]),
+			opType: proto.OpType_READ,
+		}, nil
+	}
+
 	transactions := TransactionInfo{}
 
 	if strings.Contains(txString, "LF") {
@@ -146,6 +157,7 @@ func parseTransactionString(txString string) (TransactionInfo, error) {
 			fromId: "LF",
 			toId:   "LF",
 			amount: 0,
+			opType: proto.OpType_TRANSFER,
 		}, nil
 	}
 	re := regexp.MustCompile(`\(([^,]+),([^,]+),([^)]+)\)`)
@@ -155,6 +167,7 @@ func parseTransactionString(txString string) (TransactionInfo, error) {
 	}
 	transactions.fromId = strings.TrimSpace(matches[1])
 	transactions.toId = strings.TrimSpace(matches[2])
+	transactions.opType = proto.OpType_TRANSFER
 	amountStr := strings.TrimSpace(matches[3])
 
 	amount, err := strconv.Atoi(amountStr)
@@ -216,7 +229,7 @@ func preProcess(records [][]string) ([]TransactionSet, error) {
 	return transactionSets, nil
 }
 
-func (c *Client) SubmitTransaction(ctx context.Context, paxosClient proto.PaxosClient, toId string, amount int64, timestamp int64) (*proto.ClientReply, error) {
+func (c *Client) SubmitTransaction(ctx context.Context, paxosClient proto.PaxosClient, tx TransactionInfo, timestamp int64) (*proto.ClientReply, error) {
 	//log.Printf("Client '%s' is submitting transaction: %s -> %s, Amount: %d\n", c.id, c.id, toId, amount)
 
 	replyCh := listener.Register(c.id, timestamp)
@@ -224,9 +237,10 @@ func (c *Client) SubmitTransaction(ctx context.Context, paxosClient proto.PaxosC
 
 	request := &proto.ClientRequest{
 		Transaction: &proto.Transaction{
-			FromClientId: c.id,
-			ToClientId:   toId,
-			Amount:       amount,
+			FromClientId: tx.fromId,
+			ToClientId:   tx.toId,
+			Amount:       tx.amount,
+			Op:           tx.opType,
 		},
 		Timestamp:    timestamp,
 		ClientId:     c.id,
@@ -296,7 +310,7 @@ func sendTransactionToNode(client *Client, tx TransactionInfo, timestamp int64, 
 	ctx, cancel := context.WithTimeout(context.Background(), client.timeout)
 	defer cancel()
 
-	reply, err := client.SubmitTransaction(ctx, paxosClient, tx.toId, tx.amount, timestamp)
+	reply, err := client.SubmitTransaction(ctx, paxosClient, tx, timestamp)
 	if err != nil {
 		invalidateNodeConnection(nodeAddr)
 		return false

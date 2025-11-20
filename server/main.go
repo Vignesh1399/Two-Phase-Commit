@@ -67,7 +67,7 @@ func main() {
 		LastExecSeq:                0,
 		Pending:                    make(map[int64]*pb.ClientRequest),
 
-		ExecWaiters:        make(map[int64]chan bool),
+		ExecWaiters:        make(map[int64]chan core.ExecutionResult),
 		PreparePromises:    make(map[int64][]*pb.Promise),
 		AcceptVotes:        make(map[int64]map[string]bool),
 		NewViewAcks:        make(map[int64][]*pb.Accepted),

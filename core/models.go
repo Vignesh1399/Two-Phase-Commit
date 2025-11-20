@@ -27,6 +27,11 @@ const (
 	NoStatus
 )
 
+type ExecutionResult struct {
+	Success bool
+	Value   string
+}
+
 func (s ServerState) String() string {
 	switch s {
 	case Follower:
@@ -103,7 +108,7 @@ type PaxosServer struct {
 	LastExecSeq                int64
 	Pending                    map[int64]*pb.ClientRequest
 
-	ExecWaiters        map[int64]chan bool
+	ExecWaiters        map[int64]chan ExecutionResult
 	PreparePromises    map[int64][]*pb.Promise
 	AcceptVotes        map[int64]map[string]bool
 	NewViewAcks        map[int64][]*pb.Accepted

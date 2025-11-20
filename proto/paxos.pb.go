@@ -22,6 +22,52 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type OpType int32
+
+const (
+	OpType_TRANSFER OpType = 0
+	OpType_READ     OpType = 1
+)
+
+// Enum value maps for OpType.
+var (
+	OpType_name = map[int32]string{
+		0: "TRANSFER",
+		1: "READ",
+	}
+	OpType_value = map[string]int32{
+		"TRANSFER": 0,
+		"READ":     1,
+	}
+)
+
+func (x OpType) Enum() *OpType {
+	p := new(OpType)
+	*p = x
+	return p
+}
+
+func (x OpType) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (OpType) Descriptor() protoreflect.EnumDescriptor {
+	return file_proto_paxos_proto_enumTypes[0].Descriptor()
+}
+
+func (OpType) Type() protoreflect.EnumType {
+	return &file_proto_paxos_proto_enumTypes[0]
+}
+
+func (x OpType) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use OpType.Descriptor instead.
+func (OpType) EnumDescriptor() ([]byte, []int) {
+	return file_proto_paxos_proto_rawDescGZIP(), []int{0}
+}
+
 // BallotNum composed of a sequence number and the proposer's unique ID.
 type BallotNum struct {
 	state                protoimpl.MessageState `protogen:"open.v1"`
@@ -81,6 +127,7 @@ type Transaction struct {
 	FromClientId  string                 `protobuf:"bytes,1,opt,name=from_client_id,json=fromClientId,proto3" json:"from_client_id,omitempty"`
 	ToClientId    string                 `protobuf:"bytes,2,opt,name=to_client_id,json=toClientId,proto3" json:"to_client_id,omitempty"`
 	Amount        int64                  `protobuf:"varint,3,opt,name=amount,proto3" json:"amount,omitempty"`
+	Op            OpType                 `protobuf:"varint,4,opt,name=op,proto3,enum=OpType" json:"op,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -134,6 +181,13 @@ func (x *Transaction) GetAmount() int64 {
 		return x.Amount
 	}
 	return 0
+}
+
+func (x *Transaction) GetOp() OpType {
+	if x != nil {
+		return x.Op
+	}
+	return OpType_TRANSFER
 }
 
 // The request sent from a client to a Paxos node to execute a transaction.
@@ -212,6 +266,7 @@ type ClientReply struct {
 	Timestamp     int64                  `protobuf:"varint,2,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
 	ClientId      string                 `protobuf:"bytes,3,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
 	Result        bool                   `protobuf:"varint,4,opt,name=result,proto3" json:"result,omitempty"`
+	Value         string                 `protobuf:"bytes,5,opt,name=value,proto3" json:"value,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -272,6 +327,13 @@ func (x *ClientReply) GetResult() bool {
 		return x.Result
 	}
 	return false
+}
+
+func (x *ClientReply) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
 }
 
 type AcceptRequest struct {
@@ -1198,23 +1260,25 @@ const file_proto_paxos_proto_rawDesc = "" +
 	"\tBallotNum\x124\n" +
 	"\x16ballot_sequence_number\x18\x01 \x01(\x03R\x14ballotSequenceNumber\x12\x1d\n" +
 	"\n" +
-	"process_id\x18\x02 \x01(\x03R\tprocessId\"m\n" +
+	"process_id\x18\x02 \x01(\x03R\tprocessId\"\x86\x01\n" +
 	"\vTransaction\x12$\n" +
 	"\x0efrom_client_id\x18\x01 \x01(\tR\ffromClientId\x12 \n" +
 	"\fto_client_id\x18\x02 \x01(\tR\n" +
 	"toClientId\x12\x16\n" +
-	"\x06amount\x18\x03 \x01(\x03R\x06amount\"\x9f\x01\n" +
+	"\x06amount\x18\x03 \x01(\x03R\x06amount\x12\x17\n" +
+	"\x02op\x18\x04 \x01(\x0e2\a.OpTypeR\x02op\"\x9f\x01\n" +
 	"\rClientRequest\x12.\n" +
 	"\vtransaction\x18\x01 \x01(\v2\f.TransactionR\vtransaction\x12\x1c\n" +
 	"\ttimestamp\x18\x02 \x01(\x03R\ttimestamp\x12\x1b\n" +
 	"\tclient_id\x18\x03 \x01(\tR\bclientId\x12#\n" +
-	"\rreply_address\x18\x04 \x01(\tR\freplyAddress\"\x91\x01\n" +
+	"\rreply_address\x18\x04 \x01(\tR\freplyAddress\"\xa7\x01\n" +
 	"\vClientReply\x12/\n" +
 	"\rballot_number\x18\x01 \x01(\v2\n" +
 	".BallotNumR\fballotNumber\x12\x1c\n" +
 	"\ttimestamp\x18\x02 \x01(\x03R\ttimestamp\x12\x1b\n" +
 	"\tclient_id\x18\x03 \x01(\tR\bclientId\x12\x16\n" +
-	"\x06result\x18\x04 \x01(\bR\x06result\"\xac\x01\n" +
+	"\x06result\x18\x04 \x01(\bR\x06result\x12\x14\n" +
+	"\x05value\x18\x05 \x01(\tR\x05value\"\xac\x01\n" +
 	"\rAcceptRequest\x12/\n" +
 	"\rballot_number\x18\x01 \x01(\v2\n" +
 	".BallotNumR\fballotNumber\x12'\n" +
@@ -1274,7 +1338,10 @@ const file_proto_paxos_proto_rawDesc = "" +
 	"\x13PrintStatusResponse\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\"\x13\n" +
 	"\x11KillLeaderRequest\"\x14\n" +
-	"\x12KillLeaderResponse2\xfe\x05\n" +
+	"\x12KillLeaderResponse* \n" +
+	"\x06OpType\x12\f\n" +
+	"\bTRANSFER\x10\x00\x12\b\n" +
+	"\x04READ\x10\x012\xfe\x05\n" +
 	"\x05Paxos\x123\n" +
 	"\aRequest\x12\x0e.ClientRequest\x1a\x16.google.protobuf.Empty\"\x00\x122\n" +
 	"\x06Accept\x12\x0e.AcceptRequest\x1a\x16.google.protobuf.Empty\"\x00\x122\n" +
@@ -1306,85 +1373,88 @@ func file_proto_paxos_proto_rawDescGZIP() []byte {
 	return file_proto_paxos_proto_rawDescData
 }
 
+var file_proto_paxos_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
 var file_proto_paxos_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_proto_paxos_proto_goTypes = []any{
-	(*BallotNum)(nil),             // 0: BallotNum
-	(*Transaction)(nil),           // 1: Transaction
-	(*ClientRequest)(nil),         // 2: ClientRequest
-	(*ClientReply)(nil),           // 3: ClientReply
-	(*AcceptRequest)(nil),         // 4: AcceptRequest
-	(*Accepted)(nil),              // 5: Accepted
-	(*CommitRequest)(nil),         // 6: CommitRequest
-	(*PrepareRequest)(nil),        // 7: PrepareRequest
-	(*AcceptLogEntry)(nil),        // 8: AcceptLogEntry
-	(*Promise)(nil),               // 9: Promise
-	(*NewViewRequest)(nil),        // 10: NewViewRequest
-	(*NewViewResponse)(nil),       // 11: NewViewResponse
-	(*HeartBeatRequest)(nil),      // 12: HeartBeatRequest
-	(*HeartBeatResponse)(nil),     // 13: HeartBeatResponse
-	(*KillRessurrectRequest)(nil), // 14: KillRessurrectRequest
-	(*PrintDBRequest)(nil),        // 15: PrintDBRequest
-	(*PrintDBResponse)(nil),       // 16: PrintDBResponse
-	(*PrintLogRequest)(nil),       // 17: PrintLogRequest
-	(*PrintLogResponse)(nil),      // 18: PrintLogResponse
-	(*PrintStatusRequest)(nil),    // 19: PrintStatusRequest
-	(*PrintStatusResponse)(nil),   // 20: PrintStatusResponse
-	(*KillLeaderRequest)(nil),     // 21: KillLeaderRequest
-	(*KillLeaderResponse)(nil),    // 22: KillLeaderResponse
-	(*emptypb.Empty)(nil),         // 23: google.protobuf.Empty
+	(OpType)(0),                   // 0: OpType
+	(*BallotNum)(nil),             // 1: BallotNum
+	(*Transaction)(nil),           // 2: Transaction
+	(*ClientRequest)(nil),         // 3: ClientRequest
+	(*ClientReply)(nil),           // 4: ClientReply
+	(*AcceptRequest)(nil),         // 5: AcceptRequest
+	(*Accepted)(nil),              // 6: Accepted
+	(*CommitRequest)(nil),         // 7: CommitRequest
+	(*PrepareRequest)(nil),        // 8: PrepareRequest
+	(*AcceptLogEntry)(nil),        // 9: AcceptLogEntry
+	(*Promise)(nil),               // 10: Promise
+	(*NewViewRequest)(nil),        // 11: NewViewRequest
+	(*NewViewResponse)(nil),       // 12: NewViewResponse
+	(*HeartBeatRequest)(nil),      // 13: HeartBeatRequest
+	(*HeartBeatResponse)(nil),     // 14: HeartBeatResponse
+	(*KillRessurrectRequest)(nil), // 15: KillRessurrectRequest
+	(*PrintDBRequest)(nil),        // 16: PrintDBRequest
+	(*PrintDBResponse)(nil),       // 17: PrintDBResponse
+	(*PrintLogRequest)(nil),       // 18: PrintLogRequest
+	(*PrintLogResponse)(nil),      // 19: PrintLogResponse
+	(*PrintStatusRequest)(nil),    // 20: PrintStatusRequest
+	(*PrintStatusResponse)(nil),   // 21: PrintStatusResponse
+	(*KillLeaderRequest)(nil),     // 22: KillLeaderRequest
+	(*KillLeaderResponse)(nil),    // 23: KillLeaderResponse
+	(*emptypb.Empty)(nil),         // 24: google.protobuf.Empty
 }
 var file_proto_paxos_proto_depIdxs = []int32{
-	1,  // 0: ClientRequest.transaction:type_name -> Transaction
-	0,  // 1: ClientReply.ballot_number:type_name -> BallotNum
-	0,  // 2: AcceptRequest.ballot_number:type_name -> BallotNum
-	2,  // 3: AcceptRequest.message:type_name -> ClientRequest
-	0,  // 4: Accepted.ballot_number:type_name -> BallotNum
-	2,  // 5: Accepted.message:type_name -> ClientRequest
-	0,  // 6: CommitRequest.ballot_number:type_name -> BallotNum
-	2,  // 7: CommitRequest.message:type_name -> ClientRequest
-	0,  // 8: PrepareRequest.ballot_number:type_name -> BallotNum
-	0,  // 9: AcceptLogEntry.accept_num:type_name -> BallotNum
-	2,  // 10: AcceptLogEntry.accept_val:type_name -> ClientRequest
-	0,  // 11: Promise.ballot_number:type_name -> BallotNum
-	8,  // 12: Promise.accept_log:type_name -> AcceptLogEntry
-	0,  // 13: NewViewRequest.ballot_number:type_name -> BallotNum
-	8,  // 14: NewViewRequest.accept_log:type_name -> AcceptLogEntry
-	5,  // 15: NewViewResponse.accepted_log:type_name -> Accepted
-	2,  // 16: Paxos.Request:input_type -> ClientRequest
-	4,  // 17: Paxos.Accept:input_type -> AcceptRequest
-	5,  // 18: Paxos.AcceptReply:input_type -> Accepted
-	6,  // 19: Paxos.Commit:input_type -> CommitRequest
-	7,  // 20: Paxos.Prepare:input_type -> PrepareRequest
-	9,  // 21: Paxos.PrepareReply:input_type -> Promise
-	10, // 22: Paxos.NewView:input_type -> NewViewRequest
-	12, // 23: Paxos.HeartBeat:input_type -> HeartBeatRequest
-	14, // 24: Paxos.KillRessurrect:input_type -> KillRessurrectRequest
-	15, // 25: Paxos.PrintDB:input_type -> PrintDBRequest
-	17, // 26: Paxos.PrintLog:input_type -> PrintLogRequest
-	19, // 27: Paxos.PrintStatus:input_type -> PrintStatusRequest
-	17, // 28: Paxos.PrintView:input_type -> PrintLogRequest
-	21, // 29: Paxos.KillLeader:input_type -> KillLeaderRequest
-	3,  // 30: ClientListener.Reply:input_type -> ClientReply
-	23, // 31: Paxos.Request:output_type -> google.protobuf.Empty
-	23, // 32: Paxos.Accept:output_type -> google.protobuf.Empty
-	23, // 33: Paxos.AcceptReply:output_type -> google.protobuf.Empty
-	23, // 34: Paxos.Commit:output_type -> google.protobuf.Empty
-	23, // 35: Paxos.Prepare:output_type -> google.protobuf.Empty
-	23, // 36: Paxos.PrepareReply:output_type -> google.protobuf.Empty
-	23, // 37: Paxos.NewView:output_type -> google.protobuf.Empty
-	13, // 38: Paxos.HeartBeat:output_type -> HeartBeatResponse
-	23, // 39: Paxos.KillRessurrect:output_type -> google.protobuf.Empty
-	16, // 40: Paxos.PrintDB:output_type -> PrintDBResponse
-	18, // 41: Paxos.PrintLog:output_type -> PrintLogResponse
-	20, // 42: Paxos.PrintStatus:output_type -> PrintStatusResponse
-	18, // 43: Paxos.PrintView:output_type -> PrintLogResponse
-	22, // 44: Paxos.KillLeader:output_type -> KillLeaderResponse
-	23, // 45: ClientListener.Reply:output_type -> google.protobuf.Empty
-	31, // [31:46] is the sub-list for method output_type
-	16, // [16:31] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	0,  // 0: Transaction.op:type_name -> OpType
+	2,  // 1: ClientRequest.transaction:type_name -> Transaction
+	1,  // 2: ClientReply.ballot_number:type_name -> BallotNum
+	1,  // 3: AcceptRequest.ballot_number:type_name -> BallotNum
+	3,  // 4: AcceptRequest.message:type_name -> ClientRequest
+	1,  // 5: Accepted.ballot_number:type_name -> BallotNum
+	3,  // 6: Accepted.message:type_name -> ClientRequest
+	1,  // 7: CommitRequest.ballot_number:type_name -> BallotNum
+	3,  // 8: CommitRequest.message:type_name -> ClientRequest
+	1,  // 9: PrepareRequest.ballot_number:type_name -> BallotNum
+	1,  // 10: AcceptLogEntry.accept_num:type_name -> BallotNum
+	3,  // 11: AcceptLogEntry.accept_val:type_name -> ClientRequest
+	1,  // 12: Promise.ballot_number:type_name -> BallotNum
+	9,  // 13: Promise.accept_log:type_name -> AcceptLogEntry
+	1,  // 14: NewViewRequest.ballot_number:type_name -> BallotNum
+	9,  // 15: NewViewRequest.accept_log:type_name -> AcceptLogEntry
+	6,  // 16: NewViewResponse.accepted_log:type_name -> Accepted
+	3,  // 17: Paxos.Request:input_type -> ClientRequest
+	5,  // 18: Paxos.Accept:input_type -> AcceptRequest
+	6,  // 19: Paxos.AcceptReply:input_type -> Accepted
+	7,  // 20: Paxos.Commit:input_type -> CommitRequest
+	8,  // 21: Paxos.Prepare:input_type -> PrepareRequest
+	10, // 22: Paxos.PrepareReply:input_type -> Promise
+	11, // 23: Paxos.NewView:input_type -> NewViewRequest
+	13, // 24: Paxos.HeartBeat:input_type -> HeartBeatRequest
+	15, // 25: Paxos.KillRessurrect:input_type -> KillRessurrectRequest
+	16, // 26: Paxos.PrintDB:input_type -> PrintDBRequest
+	18, // 27: Paxos.PrintLog:input_type -> PrintLogRequest
+	20, // 28: Paxos.PrintStatus:input_type -> PrintStatusRequest
+	18, // 29: Paxos.PrintView:input_type -> PrintLogRequest
+	22, // 30: Paxos.KillLeader:input_type -> KillLeaderRequest
+	4,  // 31: ClientListener.Reply:input_type -> ClientReply
+	24, // 32: Paxos.Request:output_type -> google.protobuf.Empty
+	24, // 33: Paxos.Accept:output_type -> google.protobuf.Empty
+	24, // 34: Paxos.AcceptReply:output_type -> google.protobuf.Empty
+	24, // 35: Paxos.Commit:output_type -> google.protobuf.Empty
+	24, // 36: Paxos.Prepare:output_type -> google.protobuf.Empty
+	24, // 37: Paxos.PrepareReply:output_type -> google.protobuf.Empty
+	24, // 38: Paxos.NewView:output_type -> google.protobuf.Empty
+	14, // 39: Paxos.HeartBeat:output_type -> HeartBeatResponse
+	24, // 40: Paxos.KillRessurrect:output_type -> google.protobuf.Empty
+	17, // 41: Paxos.PrintDB:output_type -> PrintDBResponse
+	19, // 42: Paxos.PrintLog:output_type -> PrintLogResponse
+	21, // 43: Paxos.PrintStatus:output_type -> PrintStatusResponse
+	19, // 44: Paxos.PrintView:output_type -> PrintLogResponse
+	23, // 45: Paxos.KillLeader:output_type -> KillLeaderResponse
+	24, // 46: ClientListener.Reply:output_type -> google.protobuf.Empty
+	32, // [32:47] is the sub-list for method output_type
+	17, // [17:32] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_proto_paxos_proto_init() }
@@ -1397,13 +1467,14 @@ func file_proto_paxos_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_paxos_proto_rawDesc), len(file_proto_paxos_proto_rawDesc)),
-			NumEnums:      0,
+			NumEnums:      1,
 			NumMessages:   23,
 			NumExtensions: 0,
 			NumServices:   2,
 		},
 		GoTypes:           file_proto_paxos_proto_goTypes,
 		DependencyIndexes: file_proto_paxos_proto_depIdxs,
+		EnumInfos:         file_proto_paxos_proto_enumTypes,
 		MessageInfos:      file_proto_paxos_proto_msgTypes,
 	}.Build()
 	File_proto_paxos_proto = out.File

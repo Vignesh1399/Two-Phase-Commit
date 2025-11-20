@@ -58,7 +58,7 @@ func (s *PaxosServer) Commit(ctx context.Context, request *pb.CommitRequest) (*e
 		if !ok {
 			break
 		}
-		err := s.executeTransaction(context.Background(), nextSeq, msgToExecute)
+		val, success, err := s.executeTransaction(context.Background(), nextSeq, msgToExecute)
 		if err != nil {
 			log.Println("Failed to execute transaction:", "sequence number", seq, "error", err)
 			return nil, fmt.Errorf("failed to execute transaction: %v", err)
@@ -69,7 +69,7 @@ func (s *PaxosServer) Commit(ctx context.Context, request *pb.CommitRequest) (*e
 		s.RequestState[nextSeq] = Executed
 		if s.ExecWaiters != nil {
 			if ch, ok := s.ExecWaiters[nextSeq]; ok {
-				ch <- true
+				ch <- ExecutionResult{Success: success, Value: val}
 				close(ch)
 				delete(s.ExecWaiters, nextSeq)
 			}
@@ -78,21 +78,48 @@ func (s *PaxosServer) Commit(ctx context.Context, request *pb.CommitRequest) (*e
 	return &emptypb.Empty{}, nil
 }
 
-func (s *PaxosServer) executeTransaction(ctx context.Context, seq int64, msg *pb.ClientRequest) error {
+func (s *PaxosServer) executeTransaction(ctx context.Context, seq int64, msg *pb.ClientRequest) (string, bool, error) {
 	idempotencyKey := fmt.Sprintf("tx_id:%s_%d", msg.GetClientId(), msg.GetTimestamp())
 	_, err := s.RedisClient.Get(ctx, idempotencyKey).Result()
 	if err == nil {
 		log.Printf("[Node: %s] Detected duplicate transaction for seq %d (key: %s)", s.NodeId, seq, idempotencyKey)
-		return nil
+		return "Duplicate", true, nil
 	}
 	if err != redis.Nil {
-		return fmt.Errorf("failed to check idempotency key for seq %d: %v", seq, err)
+		return "", false, fmt.Errorf("failed to check idempotency key for seq %d: %v", seq, err)
 	}
 
-	fromClient := msg.GetTransaction().GetFromClientId()
+	tx := msg.GetTransaction()
+	fromClient := tx.GetFromClientId()
+
+	if tx.GetOp() == pb.OpType_READ {
+		// Get Balance
+		balanceStr, err := s.RedisClient.Get(ctx, fromClient).Result()
+		var currentBalance int64 = 0
+		if err == redis.Nil {
+			currentBalance = 10 // Default
+		} else if err == nil {
+			currentBalance, _ = strconv.ParseInt(balanceStr, 10, 64)
+		} else {
+			return "", false, fmt.Errorf("failed to read balance for %s: %v", fromClient, err)
+		}
+
+		// Persist execution state
+		pipe := s.RedisClient.TxPipeline()
+		pipe.Set(ctx, "last_seq", seq, 0)
+		pipe.Set(ctx, idempotencyKey, "done", 0)
+		_, err = pipe.Exec(ctx)
+		if err != nil {
+			return "", false, fmt.Errorf("failed to persist read operation metadata: %v", err)
+		}
+
+		log.Printf("[Node %s] Executed READ for %s, Balance: %d", s.NodeId, fromClient, currentBalance)
+		return fmt.Sprintf("%d", currentBalance), true, nil
+	}
+
 	balanceStr, err := s.RedisClient.Get(ctx, fromClient).Result()
 	if err != nil && err != redis.Nil {
-		return fmt.Errorf("failed to get balance for client %s: %v", fromClient, err)
+		return "", false, fmt.Errorf("failed to get balance for client %s: %v", fromClient, err)
 	}
 
 	// balance check
@@ -105,7 +132,15 @@ func (s *PaxosServer) executeTransaction(ctx context.Context, seq int64, msg *pb
 	amount := msg.GetTransaction().GetAmount()
 	if currentBalance < amount {
 		log.Printf("[Node %s] Transaction FAILED: Insufficient funds for %s (has %d, needs %d)", s.NodeId, fromClient, currentBalance, amount)
-		amount = 0
+		pipe := s.RedisClient.TxPipeline()
+		pipe.Set(ctx, "last_seq", seq, 0)
+		pipe.Set(ctx, idempotencyKey, "done", 0)
+		_, err = pipe.Exec(ctx)
+		if err != nil {
+			return "", false, fmt.Errorf("failed to persist failed-tx metadata: %v", err)
+		}
+
+		return "Failure: Insufficient funds", true, nil
 	}
 
 	// Execute transaction atomically
@@ -118,9 +153,9 @@ func (s *PaxosServer) executeTransaction(ctx context.Context, seq int64, msg *pb
 	pipe.Set(ctx, idempotencyKey, "done", 0)
 	_, err = pipe.Exec(ctx)
 	if err != nil {
-		return fmt.Errorf("failed to execute transaction: %v", err)
+		return "", false, fmt.Errorf("failed to execute transaction: %v", err)
 	}
-	return nil
+	return "Success", true, nil
 }
 
 func (s *PaxosServer) sendCommit(ctx context.Context, peer string, request *pb.CommitRequest) {

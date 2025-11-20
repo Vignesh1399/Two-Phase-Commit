@@ -111,9 +111,6 @@ func (s *PaxosServer) AcceptReply(ctx context.Context, accepted *pb.Accepted) (*
 		log.Printf("[Node: %s] Quorum reached for seq %d. Committing.", s.NodeId, seq)
 		s.RequestState[seq] = Committed
 
-		// Commit Locally / Trigger Execution
-		s.commitAndNotify(seq, accepted.GetMessage())
-
 		// Broadcast Commit
 		commitReq := &pb.CommitRequest{
 			BallotNumber:   s.CurrentBallot,
@@ -123,6 +120,11 @@ func (s *PaxosServer) AcceptReply(ctx context.Context, accepted *pb.Accepted) (*
 		for _, peerAddr := range s.Peers {
 			go s.sendCommit(context.Background(), peerAddr, commitReq)
 		}
+
+		s.Mu.Unlock()
+		// Commit Locally / Trigger Execution
+		s.Commit(context.Background(), commitReq)
+		s.Mu.Lock()
 	}
 
 	return &emptypb.Empty{}, nil
@@ -144,18 +146,6 @@ func (s *PaxosServer) BroadcastAccept(ctx context.Context, request *pb.AcceptReq
 			continue
 		}
 		go s.sendAccept(context.Background(), peerAddr, request)
-	}
-}
-
-func (s *PaxosServer) commitAndNotify(seq int64, msg *pb.ClientRequest) {
-
-	if ch, ok := s.ExecWaiters[seq]; ok {
-		select {
-		case ch <- true:
-		default:
-		}
-		close(ch)
-		delete(s.ExecWaiters, seq)
 	}
 }
 

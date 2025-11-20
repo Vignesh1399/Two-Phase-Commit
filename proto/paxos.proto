@@ -9,11 +9,17 @@ message BallotNum {
   int64 process_id = 2;
 }
 
+enum OpType {
+  TRANSFER = 0;
+  READ = 1;
+}
+
 // A transaction for a transfer between two clients.
 message Transaction {
   string from_client_id = 1;
   string to_client_id = 2;
   int64 amount = 3;
+  OpType op = 4;
 }
 
 // The request sent from a client to a Paxos node to execute a transaction.
@@ -30,7 +36,7 @@ message ClientReply {
   int64 timestamp = 2;
   string client_id = 3;      
   bool result = 4;
-  
+  string value = 5;
 }
 
 message AcceptRequest {

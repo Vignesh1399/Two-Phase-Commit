@@ -36,9 +36,9 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 	currentSequence := s.HighAcceptedSequenceNumber
 	currentBallot := s.CurrentBallot
 	if s.ExecWaiters == nil {
-		s.ExecWaiters = make(map[int64]chan bool)
+		s.ExecWaiters = make(map[int64]chan ExecutionResult)
 	}
-	execCh := make(chan bool, 1)
+	execCh := make(chan ExecutionResult, 1)
 	s.ExecWaiters[currentSequence] = execCh
 	s.Mu.Unlock()
 
@@ -58,15 +58,17 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 	return &emptypb.Empty{}, nil
 }
 
-func (s *PaxosServer) waitForConsensusAndReply(seq int64, ballot *pb.BallotNum, req *pb.ClientRequest, execCh chan bool) {
+func (s *PaxosServer) waitForConsensusAndReply(seq int64, ballot *pb.BallotNum, req *pb.ClientRequest, execCh chan ExecutionResult) {
 	waitCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
+	var result ExecutionResult
 	success := false
 
 	select {
-	case <-execCh:
-		success = true
+	case res := <-execCh:
+		result = res
+		success = res.Success
 	case <-waitCtx.Done():
 		success = false
 		s.Mu.Lock()
@@ -83,6 +85,7 @@ func (s *PaxosServer) waitForConsensusAndReply(seq int64, ballot *pb.BallotNum, 
 		Timestamp:    req.GetTimestamp(),
 		ClientId:     req.GetClientId(),
 		Result:       success,
+		Value:        result.Value,
 	}
 
 	// Callback to client
