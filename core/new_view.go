@@ -138,6 +138,9 @@ func (s *PaxosServer) NewView(ctx context.Context, request *pb.NewViewRequest) (
 		s.RedisClient.Set(ctx, acceptLogKey, string(entryJSON), 0)
 
 		s.AllAcceptedEntries[acceptEntry.GetAcceptSeq()] = acceptEntry
+		if state := s.RequestState[acceptEntry.GetAcceptSeq()]; state != Committed && state != Executed {
+			s.RequestState[acceptEntry.GetAcceptSeq()] = Accepted
+		}
 		if acceptEntry.GetAcceptSeq() > s.HighAcceptedSequenceNumber {
 			s.HighAcceptedSequenceNumber = acceptEntry.GetAcceptSeq()
 		}
@@ -149,6 +152,7 @@ func (s *PaxosServer) NewView(ctx context.Context, request *pb.NewViewRequest) (
 			Message:        acceptEntry.GetAcceptVal(),
 			NodeId:         s.NodeId,
 		}
+		// shoudl I update request state to accepted?
 
 		go s.sendAcceptReply(leaderId, accepted)
 	}
