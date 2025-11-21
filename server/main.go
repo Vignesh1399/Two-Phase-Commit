@@ -97,7 +97,7 @@ func main() {
 	pb.RegisterPaxosServer(s, ps)
 
 	// If this is node n1 (port 50051), make it leader immediately
-	if *port == 50051 {
+	if *port%10 == 1 {
 		ps.Mu.Lock()
 		ps.CurrentBallot = &pb.BallotNum{
 			BallotSequenceNumber: 0,
