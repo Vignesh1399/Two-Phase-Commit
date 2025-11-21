@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
 	pb "paxos/proto"
@@ -27,13 +26,6 @@ func (s *PaxosServer) Prepare(ctx context.Context, request *pb.PrepareRequest) (
 	if s.CurrentBallot == nil || request.GetBallotNumber().GetBallotSequenceNumber() > s.CurrentBallot.BallotSequenceNumber || (request.GetBallotNumber().GetBallotSequenceNumber() == s.CurrentBallot.BallotSequenceNumber && request.GetBallotNumber().GetProcessId() > s.CurrentBallot.GetProcessId()) {
 		s.CurrentBallot = request.GetBallotNumber()
 		log.Printf("[Node: %s] Promised to vote for candidate with ballot %v\n", s.NodeId, request.GetBallotNumber())
-		minBallotKey := "ballot:promised"
-		currentBallotJSON, _ := json.Marshal(s.CurrentBallot)
-		currentBallotJSONStr := string(currentBallotJSON)
-		err := s.RedisClient.Set(context.Background(), minBallotKey, currentBallotJSONStr, 0).Err()
-		if err != nil {
-			log.Printf("[Node: %s] Failed to persist min_ballot to Redis: %v\n", s.NodeId, err)
-		}
 
 		acceptLog, err := s.GetAcceptLog()
 		if err != nil {
@@ -112,34 +104,11 @@ func (s *PaxosServer) PrepareReply(ctx context.Context, promise *pb.Promise) (*e
 }
 
 func (s *PaxosServer) GetAcceptLog() ([]*pb.AcceptLogEntry, error) {
-	keys, err := s.RedisClient.Keys(context.Background(), "accept_log:*").Result()
-	if err != nil {
-		return nil, fmt.Errorf("failed to get accept log keys from redis: %w", err)
-	}
-	if len(keys) == 0 {
-		return []*pb.AcceptLogEntry{}, nil
-	}
-	values, err := s.RedisClient.MGet(context.Background(), keys...).Result()
-	if err != nil {
-		return nil, fmt.Errorf("failed to get accept log values from redis: %w", err)
-	}
 	var acceptLog []*pb.AcceptLogEntry
-	for _, value := range values {
-		if value == nil {
-			continue
-		}
-		entryJSON, ok := value.(string)
-		if !ok {
-			log.Println("failed to convert accept log value to string")
-			continue
-		}
-		var entry *pb.AcceptLogEntry
-		if err := json.Unmarshal([]byte(entryJSON), &entry); err == nil {
-			acceptLog = append(acceptLog, entry)
-		}
+	for _, entry := range s.AllAcceptedEntries {
+		acceptLog = append(acceptLog, entry)
 	}
 	return acceptLog, nil
-
 }
 
 func (s *PaxosServer) sendPrepare(ctx context.Context, peer string, request *pb.PrepareRequest) {

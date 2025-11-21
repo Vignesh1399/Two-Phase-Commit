@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
 	"math/rand"
@@ -48,21 +47,6 @@ func (s *PaxosServer) startElection() {
 
 	log.Printf("[Node: %s] Starting new election.\n", s.NodeId)
 
-	// Use background context for Redis operations
-	redisCtx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-
-	if s.CurrentBallot == nil {
-		minBallotKey := "ballot:promised"
-		ballotJSON, err := s.RedisClient.Get(redisCtx, minBallotKey).Result()
-		// Ballot json str to Ballot object
-		var lastBallot *pb.BallotNum
-		if err == nil {
-			if json.Unmarshal([]byte(ballotJSON), &lastBallot) == nil {
-				s.CurrentBallot = lastBallot
-			}
-		}
-	}
 	if s.CurrentBallot == nil {
 		s.CurrentBallot = &pb.BallotNum{
 			BallotSequenceNumber: 0,
@@ -97,7 +81,7 @@ func (s *PaxosServer) startElection() {
 }
 
 func (s *PaxosServer) BecomeLeader() {
-	// just send new view don't wait for accpet log to be written
+	// lock grabbed by caller
 	s.State = Leader
 
 	s.ResetElectionTimer()

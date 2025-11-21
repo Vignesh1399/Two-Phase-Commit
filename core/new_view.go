@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
 	pb "paxos/proto"
@@ -64,25 +63,7 @@ func (s *PaxosServer) ProposeNewView() {
 		log.Printf("[Node: %s] Logs are already synchronized. No NewView needed.", s.NodeId)
 		return
 	}
-	log.Printf("[Node: %s] Leader persisting new view to its own log.", s.NodeId)
-	ctx := context.Background()
-	for _, acceptEntry := range newViewLog {
-		acceptLogKey := fmt.Sprintf("accept_log:%d", acceptEntry.GetAcceptSeq())
-		entry := &pb.AcceptLogEntry{
-			AcceptNum: acceptEntry.GetAcceptNum(),
-			AcceptVal: acceptEntry.GetAcceptVal(),
-			AcceptSeq: acceptEntry.GetAcceptSeq(),
-		}
-		entryJSON, err := json.Marshal(entry)
-		if err != nil {
-			log.Printf("[ERROR] [Node: %s] Failed to marshal its own log entry for seq %d: %v", s.NodeId, entry.AcceptSeq, err)
-			continue
-		}
-		err = s.RedisClient.Set(ctx, acceptLogKey, string(entryJSON), 0).Err()
-		if err != nil {
-			log.Printf("[ERROR] [Node: %s] Failed to write its own log for seq %d to Redis: %v", s.NodeId, entry.AcceptSeq, err)
-		}
-	}
+
 	newViewReq := &pb.NewViewRequest{
 		BallotNumber: s.CurrentBallot,
 		AcceptLog:    newViewLog,
@@ -133,9 +114,6 @@ func (s *PaxosServer) NewView(ctx context.Context, request *pb.NewViewRequest) (
 	leaderId := request.GetNodeId()
 
 	for _, acceptEntry := range request.GetAcceptLog() {
-		acceptLogKey := fmt.Sprintf("accept_log:%d", acceptEntry.GetAcceptSeq())
-		entryJSON, _ := json.Marshal(acceptEntry)
-		s.RedisClient.Set(ctx, acceptLogKey, string(entryJSON), 0)
 
 		s.AllAcceptedEntries[acceptEntry.GetAcceptSeq()] = acceptEntry
 		if state := s.RequestState[acceptEntry.GetAcceptSeq()]; state != Committed && state != Executed {
@@ -152,7 +130,6 @@ func (s *PaxosServer) NewView(ctx context.Context, request *pb.NewViewRequest) (
 			Message:        acceptEntry.GetAcceptVal(),
 			NodeId:         s.NodeId,
 		}
-		// shoudl I update request state to accepted?
 
 		go s.sendAcceptReply(leaderId, accepted)
 	}

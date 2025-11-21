@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"strconv"
-	"time"
 
 	pb "paxos/proto"
 
@@ -24,20 +23,6 @@ func (s *PaxosServer) Commit(ctx context.Context, request *pb.CommitRequest) (*e
 	// add to log
 	requestStr := fmt.Sprintf("%+v", request)
 	s.Log = append(s.Log, requestStr)
-
-	if s.LastExecSeq == 0 {
-		redisCtx, cancel := context.WithTimeout(context.Background(), time.Second)
-		lastSeqStr, err := s.RedisClient.Get(redisCtx, "last_seq").Result()
-		cancel()
-		if err == nil {
-			valInt, parseErr := strconv.ParseInt(lastSeqStr, 10, 64)
-			if parseErr == nil {
-				s.LastExecSeq = valInt
-				log.Printf("[Node: %s] Recovered last executed sequence from Redis: %d", s.NodeId, s.LastExecSeq)
-			}
-		}
-
-	}
 
 	seq := request.GetSequenceNumber()
 	msg := request.GetMessage()
@@ -91,22 +76,26 @@ func (s *PaxosServer) executeTransaction(ctx context.Context, seq int64, msg *pb
 
 	tx := msg.GetTransaction()
 	fromClient := tx.GetFromClientId()
+	toClient := tx.GetToClientId()
+
+	// Print the meatdata of transaction at seq number
+	log.Printf("[Node: %s] Executing transaction for seq %d: From %s, To %s, Op %s, Amount %d", s.NodeId, seq, fromClient, toClient, tx.GetOp().String(), tx.GetAmount())
 
 	if tx.GetOp() == pb.OpType_READ {
 		// Get Balance
 		balanceStr, err := s.RedisClient.Get(ctx, fromClient).Result()
 		var currentBalance int64 = 0
-		if err == redis.Nil {
+		switch err {
+		case redis.Nil:
 			currentBalance = 10 // Default
-		} else if err == nil {
+		case nil:
 			currentBalance, _ = strconv.ParseInt(balanceStr, 10, 64)
-		} else {
+		default:
 			return "", false, fmt.Errorf("failed to read balance for %s: %v", fromClient, err)
 		}
 
 		// Persist execution state
 		pipe := s.RedisClient.TxPipeline()
-		pipe.Set(ctx, "last_seq", seq, 0)
 		pipe.Set(ctx, idempotencyKey, "done", 0)
 		_, err = pipe.Exec(ctx)
 		if err != nil {
@@ -133,7 +122,6 @@ func (s *PaxosServer) executeTransaction(ctx context.Context, seq int64, msg *pb
 	if currentBalance < amount {
 		log.Printf("[Node %s] Transaction FAILED: Insufficient funds for %s (has %d, needs %d)", s.NodeId, fromClient, currentBalance, amount)
 		pipe := s.RedisClient.TxPipeline()
-		pipe.Set(ctx, "last_seq", seq, 0)
 		pipe.Set(ctx, idempotencyKey, "done", 0)
 		_, err = pipe.Exec(ctx)
 		if err != nil {
@@ -149,7 +137,6 @@ func (s *PaxosServer) executeTransaction(ctx context.Context, seq int64, msg *pb
 	pipe.SetNX(ctx, msg.GetTransaction().GetToClientId(), 10, 0)
 	pipe.IncrBy(ctx, msg.GetTransaction().GetFromClientId(), -int64(amount))
 	pipe.IncrBy(ctx, msg.GetTransaction().GetToClientId(), int64(amount))
-	pipe.Set(ctx, "last_seq", seq, 0)
 	pipe.Set(ctx, idempotencyKey, "done", 0)
 	_, err = pipe.Exec(ctx)
 	if err != nil {

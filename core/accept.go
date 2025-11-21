@@ -2,14 +2,12 @@ package core
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
 
 	pb "paxos/proto"
 	"paxos/utils"
 
-	"github.com/redis/go-redis/v9"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -23,43 +21,15 @@ func (s *PaxosServer) Accept(ctx context.Context, request *pb.AcceptRequest) (*e
 	requestStr := fmt.Sprintf("%+v", request)
 	s.Log = append(s.Log, requestStr)
 
-	promisedBallotKey := "ballot:promised"
-	promisedBallotJSON, err := s.RedisClient.Get(context.Background(), promisedBallotKey).Result()
-
-	var promisedBallot *pb.BallotNum
-	if err == redis.Nil {
-		promisedBallot = &pb.BallotNum{
-			BallotSequenceNumber: 0,
-			ProcessId:            0,
-		}
-	} else if err != nil {
-		return nil, fmt.Errorf("failed to get promised ballot from redis: %w", err)
-	} else {
-		err := json.Unmarshal([]byte(promisedBallotJSON), &promisedBallot)
-		if err != nil {
-			return nil, fmt.Errorf("failed to unmarshal promised ballot: %w", err)
-		}
-	}
-
-	if !utils.IsBallotGreaterThanEqual(request.GetBallotNumber(), promisedBallot) {
-		log.Printf("[Node: %s] Rejected ACCEPT: ballot %v is older than promised ballot %v\n", s.NodeId, request.GetBallotNumber(), promisedBallot)
+	if !utils.IsBallotGreaterThanEqual(request.GetBallotNumber(), s.CurrentBallot) {
+		log.Printf("[Node: %s] Rejected ACCEPT: ballot %v is older than promised ballot %v\n", s.NodeId, request.GetBallotNumber(), s.CurrentBallot)
 		return &emptypb.Empty{}, nil
 	}
-	acceptLogKey := fmt.Sprintf("accept_log:%d", request.GetSequenceNumber())
 
 	entry := &pb.AcceptLogEntry{
 		AcceptNum: request.GetBallotNumber(),
 		AcceptVal: request.GetMessage(),
 		AcceptSeq: request.GetSequenceNumber(),
-	}
-	entryJSON, err := json.Marshal(entry)
-	entryJSONStr := string(entryJSON)
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal accept log entry: %w", err)
-	}
-	err = s.RedisClient.Set(context.Background(), acceptLogKey, entryJSONStr, 0).Err()
-	if err != nil {
-		return nil, fmt.Errorf("failed to write to accept log in redis: %w", err)
 	}
 
 	log.Printf("Accepted proposal for seq %d with ballot %v\n", request.GetSequenceNumber(), request.GetBallotNumber())
