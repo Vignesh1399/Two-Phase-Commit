@@ -5,33 +5,28 @@ import (
 	"fmt"
 	"log"
 	pb "paxos/proto"
+	"time"
+
+	"google.golang.org/protobuf/types/known/emptypb"
 )
 
-func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*pb.ClientReply, error) {
-	s.Mu.Lock()
+func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*emptypb.Empty, error) {
+	s.Mu.RLock()
 	if IsDead(s.State) {
-		s.Mu.Unlock()
-		return &pb.ClientReply{
-			Result: false,
-		}, fmt.Errorf("node %s is dead, cannot process request", s.NodeId)
+		s.Mu.RUnlock()
+		return &emptypb.Empty{}, fmt.Errorf("node %s is dead, cannot process request", s.NodeId)
 	}
 	if s.State == Starting {
-		s.startElection()
-		s.ResetElectionTimer()
-		// s.Mu.Unlock()
-		// return &pb.ClientReply{
-		// 	Result: false,
-		// }, fmt.Errorf("%s node is starting election", s.NodeId)
+		s.Mu.RUnlock()
+		return &emptypb.Empty{}, fmt.Errorf("node starting")
 	}
 	if s.State != Leader {
-		ballot := s.CurrentBallot
 		nodeId := s.NodeId
-		s.Mu.Unlock()
-		return &pb.ClientReply{
-			Result:       false,
-			BallotNumber: ballot,
-		}, fmt.Errorf("%s node is not the leader", nodeId)
+		s.Mu.RUnlock()
+		return &emptypb.Empty{}, fmt.Errorf("%s not leader", nodeId)
 	}
+	s.Mu.RUnlock()
+	s.Mu.Lock()
 
 	requestStr := fmt.Sprintf("%+v", request)
 	s.Log = append(s.Log, requestStr)
@@ -39,77 +34,79 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 	s.HighAcceptedSequenceNumber++
 	currentSequence := s.HighAcceptedSequenceNumber
 	currentBallot := s.CurrentBallot
+	if s.ExecWaiters == nil {
+		s.ExecWaiters = make(map[int64]chan ExecutionResult)
+	}
+	execCh := make(chan ExecutionResult, 1)
+	s.ExecWaiters[currentSequence] = execCh
 	s.Mu.Unlock()
+
 	log.Printf("%s Leader received request, assigning seq %d\n", s.NodeId, currentSequence)
 	acceptReq := &pb.AcceptRequest{
 		BallotNumber:   currentBallot,
 		SequenceNumber: currentSequence,
 		Message:        request,
+		NodeId:         s.NodeId,
 	}
-	quorum := len(s.Peers)/2 + 1
-	acceptedCount := s.BroadcastAcceptAndWaitForVotes(ctx, acceptReq)
-	success := acceptedCount >= quorum
-	if success {
-		log.Printf("[Node: %s] Quorum reached for seq %d (%d/%d votes)\n", s.NodeId, currentSequence, acceptedCount, len(s.Peers))
+	s.BroadcastAccept(context.Background(), acceptReq)
+
+	// 2. ASYNC: Wait for consensus in background, then call back client
+	go s.waitForConsensusAndReply(currentSequence, currentBallot, request, execCh)
+
+	// 3. Return immediately to client
+	return &emptypb.Empty{}, nil
+}
+
+func (s *PaxosServer) waitForConsensusAndReply(seq int64, ballot *pb.BallotNum, req *pb.ClientRequest, execCh chan ExecutionResult) {
+	waitCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	var result ExecutionResult
+	success := false
+
+	select {
+	case res := <-execCh:
+		result = res
+		success = res.Success
+	case <-waitCtx.Done():
+		success = false
 		s.Mu.Lock()
-		s.RequestState[currentSequence] = Accepted
-		alreadyExecuted := s.LastExecSeq >= currentSequence
-		var execCh chan bool
-		if !alreadyExecuted {
-			if s.ExecWaiters == nil {
-				s.ExecWaiters = make(map[int64]chan bool)
-			}
-			execCh = make(chan bool, 1)
-			s.ExecWaiters[currentSequence] = execCh
-		}
+		delete(s.ExecWaiters, seq)
 		s.Mu.Unlock()
-		commitReq := &pb.CommitRequest{
-			BallotNumber:   currentBallot,
-			SequenceNumber: currentSequence,
-			Message:        request,
-		}
-
-		for _, peerAddr := range s.Peers {
-			go s.sendCommit(context.Background(), peerAddr, commitReq)
-		}
-
-		if alreadyExecuted {
-			reply := &pb.ClientReply{
-				BallotNumber: currentBallot,
-				Timestamp:    request.GetTimestamp(),
-				ClientId:     request.GetClientId(),
-				Result:       true,
-			}
-			s.updateLastReplyTimestamp(request.GetClientId(), request.GetTimestamp())
-			return reply, nil
-		}
-
-		select {
-		case <-execCh:
-			reply := &pb.ClientReply{
-				BallotNumber: currentBallot,
-				Timestamp:    request.GetTimestamp(),
-				ClientId:     request.GetClientId(),
-				Result:       true,
-			}
-			s.updateLastReplyTimestamp(request.GetClientId(), request.GetTimestamp())
-			return reply, nil
-		case <-ctx.Done():
-			s.Mu.Lock()
-			delete(s.ExecWaiters, currentSequence)
-			s.Mu.Unlock()
-			return &pb.ClientReply{
-				BallotNumber: currentBallot,
-				Result:       false,
-			}, ctx.Err()
-		}
-
-	} else {
-		log.Printf("[Node: %s] Quorum FAILED for seq %d (%d/%d votes)\n", s.NodeId, currentSequence, acceptedCount, len(s.Peers))
-		s.BecomeFollower()
-		return &pb.ClientReply{
-			BallotNumber: currentBallot,
-			Result:       false,
-		}, fmt.Errorf("%s Accept Quorum failed for Node", s.NodeId)
 	}
+
+	if success {
+		s.updateLastReplyTimestamp(req.GetClientId(), req.GetTimestamp())
+	}
+
+	reply := &pb.ClientReply{
+		BallotNumber: ballot,
+		Timestamp:    req.GetTimestamp(),
+		ClientId:     req.GetClientId(),
+		Result:       success,
+		Value:        result.Value,
+	}
+
+	replyAddr := req.GetReplyAddress()
+	if replyAddr == "" {
+		return
+	}
+
+	client, ok := s.getReplyClient(replyAddr)
+	if !ok {
+		log.Printf("No reply client configured for %s", replyAddr)
+		return
+	}
+
+	_, err := client.Reply(context.Background(), reply)
+	if err != nil {
+		log.Printf("Failed to send callback to client: %v", err)
+	}
+}
+
+func (s *PaxosServer) getReplyClient(address string) (pb.ClientListenerClient, bool) {
+	s.ReplyClientsMu.RLock()
+	client, ok := s.ReplyClients[address]
+	s.ReplyClientsMu.RUnlock()
+	return client, ok
 }

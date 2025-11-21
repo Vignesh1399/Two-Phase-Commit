@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"paxos/proto"
 	"paxos/utils"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/grpc"
@@ -28,6 +30,7 @@ type TransactionInfo struct {
 	fromId string
 	toId   string
 	amount int64
+	opType proto.OpType
 }
 
 type TransactionSet struct {
@@ -43,6 +46,11 @@ var (
 	connMu      sync.Mutex
 	nodeConns   map[string]*grpc.ClientConn
 	nodeClients map[string]proto.PaxosClient
+
+	listener        *ResponseListener
+	listenerAddress string
+
+	timestampCounter int64
 )
 
 func setPrimaryNode(node string) {
@@ -135,6 +143,16 @@ func readCSV(file *os.File) ([][]string, error) {
 }
 
 func parseTransactionString(txString string) (TransactionInfo, error) {
+	reRead := regexp.MustCompile(`\(([^,)]+)\)`)
+	readMatch := reRead.FindStringSubmatch(txString)
+
+	if len(readMatch) == 2 && !strings.Contains(txString, ",") {
+		return TransactionInfo{
+			fromId: strings.TrimSpace(readMatch[1]),
+			opType: proto.OpType_READ,
+		}, nil
+	}
+
 	transactions := TransactionInfo{}
 
 	if strings.Contains(txString, "LF") {
@@ -142,6 +160,7 @@ func parseTransactionString(txString string) (TransactionInfo, error) {
 			fromId: "LF",
 			toId:   "LF",
 			amount: 0,
+			opType: proto.OpType_TRANSFER,
 		}, nil
 	}
 	re := regexp.MustCompile(`\(([^,]+),([^,]+),([^)]+)\)`)
@@ -151,6 +170,7 @@ func parseTransactionString(txString string) (TransactionInfo, error) {
 	}
 	transactions.fromId = strings.TrimSpace(matches[1])
 	transactions.toId = strings.TrimSpace(matches[2])
+	transactions.opType = proto.OpType_TRANSFER
 	amountStr := strings.TrimSpace(matches[3])
 
 	amount, err := strconv.Atoi(amountStr)
@@ -212,44 +232,48 @@ func preProcess(records [][]string) ([]TransactionSet, error) {
 	return transactionSets, nil
 }
 
-func (c *Client) SubmitTransaction(ctx context.Context, paxosClient proto.PaxosClient, toId string, amount int64, timestamp int64) (*proto.ClientReply, error) {
+func (c *Client) SubmitTransaction(ctx context.Context, paxosClient proto.PaxosClient, tx TransactionInfo, timestamp int64) (*proto.ClientReply, error) {
 	//log.Printf("Client '%s' is submitting transaction: %s -> %s, Amount: %d\n", c.id, c.id, toId, amount)
+
+	replyCh := listener.Register(c.id, timestamp)
+	defer listener.Deregister(c.id, timestamp)
+
 	request := &proto.ClientRequest{
 		Transaction: &proto.Transaction{
-			FromClientId: c.id,
-			ToClientId:   toId,
-			Amount:       amount,
+			FromClientId: tx.fromId,
+			ToClientId:   tx.toId,
+			Amount:       tx.amount,
+			Op:           tx.opType,
 		},
-		Timestamp: timestamp,
-		ClientId:  c.id,
+		Timestamp:    timestamp,
+		ClientId:     c.id,
+		ReplyAddress: listenerAddress,
 	}
 
-	reply, err := paxosClient.Request(ctx, request)
+	_, err := paxosClient.Request(ctx, request)
 	if err != nil {
 		return nil, fmt.Errorf("Client %s, failed to submit transaction: %w", c.id, err)
 	}
-	return reply, nil
+	select {
+	case reply := <-replyCh:
+		return reply, nil
+	case <-ctx.Done():
+		return nil, fmt.Errorf("timeout waiting for reply")
+	}
 }
 
 func fireTransactionsInParallel(transactions TransactionSet, clients map[string]*Client, nodes []string) {
-	clientTxsInSet := make(map[string][]TransactionInfo)
-	for _, tx := range transactions.transactions {
-		clientTxsInSet[tx.fromId] = append(clientTxsInSet[tx.fromId], tx)
-	}
-
 	//log.Println("Starting to fire transactions for set", transactions.id)
 
-	for ClientId, clientTxs := range clientTxsInSet {
-		go func(ClientId string, clientTxs []TransactionInfo) {
-			client := clients[ClientId]
-			for _, tx := range clientTxs {
-				timestamp := time.Now().UnixNano()
-				success := false
-				for !success {
-					success = trySendTransaction(client, tx, timestamp, nodes)
-				}
+	for _, tx := range transactions.transactions {
+		go func(tx TransactionInfo) {
+			client := clients[tx.fromId]
+			timestamp := atomic.AddInt64(&timestampCounter, 1)
+			success := false
+			for !success {
+				success = trySendTransaction(client, tx, timestamp, nodes)
 			}
-		}(ClientId, clientTxs)
+		}(tx)
 	}
 	//log.Println("Finished executing", len(transactions.transactions), "transactions in set", transactions.id)
 }
@@ -282,7 +306,7 @@ func sendTransactionToNode(client *Client, tx TransactionInfo, timestamp int64, 
 	ctx, cancel := context.WithTimeout(context.Background(), client.timeout)
 	defer cancel()
 
-	reply, err := client.SubmitTransaction(ctx, paxosClient, tx.toId, tx.amount, timestamp)
+	reply, err := client.SubmitTransaction(ctx, paxosClient, tx, timestamp)
 	if err != nil {
 		invalidateNodeConnection(nodeAddr)
 		return false
@@ -416,14 +440,30 @@ func segmentAndRunTransactions(transactions TransactionSet, clients map[string]*
 
 func main() {
 	csvPath := flag.String("csv", "transactions.csv", "Path to the CSV file containing transactions")
+	listenerPort := flag.Int("listen", 50056, "Port for the client listener")
 	flag.Parse()
+
+	listenerAddress = fmt.Sprintf("localhost:%d", *listenerPort)
+	listener = NewResponseListener()
+	lis, err := net.Listen("tcp", fmt.Sprintf(":%d", *listenerPort))
+	if err != nil {
+		log.Fatalf("Failed to listen on port %d: %v", *listenerPort, err)
+	}
+	grpcServer := grpc.NewServer()
+	proto.RegisterClientListenerServer(grpcServer, listener)
+	log.Printf("Client Listener started on %s", listenerAddress)
+	go func() {
+		if err := grpcServer.Serve(lis); err != nil {
+			log.Fatalf("Failed to serve client listener: %v", err)
+		}
+	}()
 
 	clients := make(map[string]*Client)
 	for i := 0; i < 10; i++ {
 		clientId := string(rune('A' + i))
 		clients[clientId] = &Client{
 			id:      clientId,
-			timeout: 3 * time.Second,
+			timeout: 500 * time.Millisecond,
 		}
 	}
 	file, err := os.Open(*csvPath)

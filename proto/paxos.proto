@@ -9,11 +9,17 @@ message BallotNum {
   int64 process_id = 2;
 }
 
+enum OpType {
+  TRANSFER = 0;
+  READ = 1;
+}
+
 // A transaction for a transfer between two clients.
 message Transaction {
   string from_client_id = 1;
   string to_client_id = 2;
   int64 amount = 3;
+  OpType op = 4;
 }
 
 // The request sent from a client to a Paxos node to execute a transaction.
@@ -21,6 +27,7 @@ message ClientRequest {
   Transaction transaction = 1;
   int64 timestamp = 2;
   string client_id = 3;
+  string reply_address = 4;
 }
 
 // The reply sent back to the client after a transaction is processed.
@@ -29,12 +36,14 @@ message ClientReply {
   int64 timestamp = 2;
   string client_id = 3;      
   bool result = 4;
+  string value = 5;
 }
 
 message AcceptRequest {
   BallotNum ballot_number = 1;
   int64 sequence_number = 2;
   ClientRequest message = 3;
+  string node_id = 4;
 }
 
 message Accepted {
@@ -52,6 +61,7 @@ message CommitRequest {
 
 message PrepareRequest {
   BallotNum ballot_number = 1;
+  string node_id = 2;
 }
 
 message AcceptLogEntry {
@@ -63,11 +73,13 @@ message AcceptLogEntry {
 message Promise {
   BallotNum ballot_number = 1;
   repeated AcceptLogEntry accept_log = 2;
+  string node_id = 3;
 }
 
 message NewViewRequest {
   BallotNum ballot_number = 1;
   repeated AcceptLogEntry accept_log = 2;
+  string node_id = 3;
 }
 
 message NewViewResponse {
@@ -110,16 +122,28 @@ message KillLeaderResponse {}
 
 
 service Paxos {
-  rpc Request(ClientRequest) returns (ClientReply) {}
-  rpc Accept(AcceptRequest) returns (Accepted) {}
+  rpc Request(ClientRequest) returns (google.protobuf.Empty) {}
+  
+  rpc Accept(AcceptRequest) returns (google.protobuf.Empty) {}
+  rpc AcceptReply(Accepted) returns (google.protobuf.Empty) {}
+
   rpc Commit(CommitRequest) returns (google.protobuf.Empty) {}
-  rpc Prepare(PrepareRequest) returns (Promise) {}
+  
+  rpc Prepare(PrepareRequest) returns (google.protobuf.Empty) {}
+  rpc PrepareReply(Promise) returns (google.protobuf.Empty) {}
+
+  rpc NewView(NewViewRequest) returns (google.protobuf.Empty) {}
+  
   rpc HeartBeat(HeartBeatRequest) returns (HeartBeatResponse) {}
-  rpc NewView(NewViewRequest) returns (NewViewResponse) {}
+  
   rpc KillRessurrect(KillRessurrectRequest) returns (google.protobuf.Empty) {}
   rpc PrintDB(PrintDBRequest) returns (PrintDBResponse) {}
   rpc PrintLog(PrintLogRequest) returns (PrintLogResponse) {}
   rpc PrintStatus(PrintStatusRequest) returns (PrintStatusResponse) {}
   rpc PrintView(PrintLogRequest) returns (PrintLogResponse) {}
   rpc KillLeader(KillLeaderRequest) returns (KillLeaderResponse) {}
+}
+
+service ClientListener {
+  rpc Reply(ClientReply) returns (google.protobuf.Empty) {}
 }

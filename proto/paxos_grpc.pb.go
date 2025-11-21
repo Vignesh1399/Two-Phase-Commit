@@ -22,10 +22,12 @@ const _ = grpc.SupportPackageIsVersion9
 const (
 	Paxos_Request_FullMethodName        = "/Paxos/Request"
 	Paxos_Accept_FullMethodName         = "/Paxos/Accept"
+	Paxos_AcceptReply_FullMethodName    = "/Paxos/AcceptReply"
 	Paxos_Commit_FullMethodName         = "/Paxos/Commit"
 	Paxos_Prepare_FullMethodName        = "/Paxos/Prepare"
-	Paxos_HeartBeat_FullMethodName      = "/Paxos/HeartBeat"
+	Paxos_PrepareReply_FullMethodName   = "/Paxos/PrepareReply"
 	Paxos_NewView_FullMethodName        = "/Paxos/NewView"
+	Paxos_HeartBeat_FullMethodName      = "/Paxos/HeartBeat"
 	Paxos_KillRessurrect_FullMethodName = "/Paxos/KillRessurrect"
 	Paxos_PrintDB_FullMethodName        = "/Paxos/PrintDB"
 	Paxos_PrintLog_FullMethodName       = "/Paxos/PrintLog"
@@ -38,12 +40,14 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type PaxosClient interface {
-	Request(ctx context.Context, in *ClientRequest, opts ...grpc.CallOption) (*ClientReply, error)
-	Accept(ctx context.Context, in *AcceptRequest, opts ...grpc.CallOption) (*Accepted, error)
+	Request(ctx context.Context, in *ClientRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	Accept(ctx context.Context, in *AcceptRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	AcceptReply(ctx context.Context, in *Accepted, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	Commit(ctx context.Context, in *CommitRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
-	Prepare(ctx context.Context, in *PrepareRequest, opts ...grpc.CallOption) (*Promise, error)
+	Prepare(ctx context.Context, in *PrepareRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	PrepareReply(ctx context.Context, in *Promise, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	NewView(ctx context.Context, in *NewViewRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	HeartBeat(ctx context.Context, in *HeartBeatRequest, opts ...grpc.CallOption) (*HeartBeatResponse, error)
-	NewView(ctx context.Context, in *NewViewRequest, opts ...grpc.CallOption) (*NewViewResponse, error)
 	KillRessurrect(ctx context.Context, in *KillRessurrectRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	PrintDB(ctx context.Context, in *PrintDBRequest, opts ...grpc.CallOption) (*PrintDBResponse, error)
 	PrintLog(ctx context.Context, in *PrintLogRequest, opts ...grpc.CallOption) (*PrintLogResponse, error)
@@ -60,9 +64,9 @@ func NewPaxosClient(cc grpc.ClientConnInterface) PaxosClient {
 	return &paxosClient{cc}
 }
 
-func (c *paxosClient) Request(ctx context.Context, in *ClientRequest, opts ...grpc.CallOption) (*ClientReply, error) {
+func (c *paxosClient) Request(ctx context.Context, in *ClientRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(ClientReply)
+	out := new(emptypb.Empty)
 	err := c.cc.Invoke(ctx, Paxos_Request_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
@@ -70,10 +74,20 @@ func (c *paxosClient) Request(ctx context.Context, in *ClientRequest, opts ...gr
 	return out, nil
 }
 
-func (c *paxosClient) Accept(ctx context.Context, in *AcceptRequest, opts ...grpc.CallOption) (*Accepted, error) {
+func (c *paxosClient) Accept(ctx context.Context, in *AcceptRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(Accepted)
+	out := new(emptypb.Empty)
 	err := c.cc.Invoke(ctx, Paxos_Accept_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *paxosClient) AcceptReply(ctx context.Context, in *Accepted, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, Paxos_AcceptReply_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -90,10 +104,30 @@ func (c *paxosClient) Commit(ctx context.Context, in *CommitRequest, opts ...grp
 	return out, nil
 }
 
-func (c *paxosClient) Prepare(ctx context.Context, in *PrepareRequest, opts ...grpc.CallOption) (*Promise, error) {
+func (c *paxosClient) Prepare(ctx context.Context, in *PrepareRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(Promise)
+	out := new(emptypb.Empty)
 	err := c.cc.Invoke(ctx, Paxos_Prepare_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *paxosClient) PrepareReply(ctx context.Context, in *Promise, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, Paxos_PrepareReply_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *paxosClient) NewView(ctx context.Context, in *NewViewRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, Paxos_NewView_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -104,16 +138,6 @@ func (c *paxosClient) HeartBeat(ctx context.Context, in *HeartBeatRequest, opts 
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(HeartBeatResponse)
 	err := c.cc.Invoke(ctx, Paxos_HeartBeat_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *paxosClient) NewView(ctx context.Context, in *NewViewRequest, opts ...grpc.CallOption) (*NewViewResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(NewViewResponse)
-	err := c.cc.Invoke(ctx, Paxos_NewView_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -184,12 +208,14 @@ func (c *paxosClient) KillLeader(ctx context.Context, in *KillLeaderRequest, opt
 // All implementations must embed UnimplementedPaxosServer
 // for forward compatibility.
 type PaxosServer interface {
-	Request(context.Context, *ClientRequest) (*ClientReply, error)
-	Accept(context.Context, *AcceptRequest) (*Accepted, error)
+	Request(context.Context, *ClientRequest) (*emptypb.Empty, error)
+	Accept(context.Context, *AcceptRequest) (*emptypb.Empty, error)
+	AcceptReply(context.Context, *Accepted) (*emptypb.Empty, error)
 	Commit(context.Context, *CommitRequest) (*emptypb.Empty, error)
-	Prepare(context.Context, *PrepareRequest) (*Promise, error)
+	Prepare(context.Context, *PrepareRequest) (*emptypb.Empty, error)
+	PrepareReply(context.Context, *Promise) (*emptypb.Empty, error)
+	NewView(context.Context, *NewViewRequest) (*emptypb.Empty, error)
 	HeartBeat(context.Context, *HeartBeatRequest) (*HeartBeatResponse, error)
-	NewView(context.Context, *NewViewRequest) (*NewViewResponse, error)
 	KillRessurrect(context.Context, *KillRessurrectRequest) (*emptypb.Empty, error)
 	PrintDB(context.Context, *PrintDBRequest) (*PrintDBResponse, error)
 	PrintLog(context.Context, *PrintLogRequest) (*PrintLogResponse, error)
@@ -206,23 +232,29 @@ type PaxosServer interface {
 // pointer dereference when methods are called.
 type UnimplementedPaxosServer struct{}
 
-func (UnimplementedPaxosServer) Request(context.Context, *ClientRequest) (*ClientReply, error) {
+func (UnimplementedPaxosServer) Request(context.Context, *ClientRequest) (*emptypb.Empty, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Request not implemented")
 }
-func (UnimplementedPaxosServer) Accept(context.Context, *AcceptRequest) (*Accepted, error) {
+func (UnimplementedPaxosServer) Accept(context.Context, *AcceptRequest) (*emptypb.Empty, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Accept not implemented")
+}
+func (UnimplementedPaxosServer) AcceptReply(context.Context, *Accepted) (*emptypb.Empty, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method AcceptReply not implemented")
 }
 func (UnimplementedPaxosServer) Commit(context.Context, *CommitRequest) (*emptypb.Empty, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Commit not implemented")
 }
-func (UnimplementedPaxosServer) Prepare(context.Context, *PrepareRequest) (*Promise, error) {
+func (UnimplementedPaxosServer) Prepare(context.Context, *PrepareRequest) (*emptypb.Empty, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Prepare not implemented")
+}
+func (UnimplementedPaxosServer) PrepareReply(context.Context, *Promise) (*emptypb.Empty, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method PrepareReply not implemented")
+}
+func (UnimplementedPaxosServer) NewView(context.Context, *NewViewRequest) (*emptypb.Empty, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method NewView not implemented")
 }
 func (UnimplementedPaxosServer) HeartBeat(context.Context, *HeartBeatRequest) (*HeartBeatResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method HeartBeat not implemented")
-}
-func (UnimplementedPaxosServer) NewView(context.Context, *NewViewRequest) (*NewViewResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method NewView not implemented")
 }
 func (UnimplementedPaxosServer) KillRessurrect(context.Context, *KillRessurrectRequest) (*emptypb.Empty, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method KillRessurrect not implemented")
@@ -299,6 +331,24 @@ func _Paxos_Accept_Handler(srv interface{}, ctx context.Context, dec func(interf
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Paxos_AcceptReply_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(Accepted)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PaxosServer).AcceptReply(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Paxos_AcceptReply_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PaxosServer).AcceptReply(ctx, req.(*Accepted))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Paxos_Commit_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(CommitRequest)
 	if err := dec(in); err != nil {
@@ -335,20 +385,20 @@ func _Paxos_Prepare_Handler(srv interface{}, ctx context.Context, dec func(inter
 	return interceptor(ctx, in, info, handler)
 }
 
-func _Paxos_HeartBeat_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(HeartBeatRequest)
+func _Paxos_PrepareReply_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(Promise)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(PaxosServer).HeartBeat(ctx, in)
+		return srv.(PaxosServer).PrepareReply(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: Paxos_HeartBeat_FullMethodName,
+		FullMethod: Paxos_PrepareReply_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(PaxosServer).HeartBeat(ctx, req.(*HeartBeatRequest))
+		return srv.(PaxosServer).PrepareReply(ctx, req.(*Promise))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -367,6 +417,24 @@ func _Paxos_NewView_Handler(srv interface{}, ctx context.Context, dec func(inter
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(PaxosServer).NewView(ctx, req.(*NewViewRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Paxos_HeartBeat_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(HeartBeatRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PaxosServer).HeartBeat(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Paxos_HeartBeat_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PaxosServer).HeartBeat(ctx, req.(*HeartBeatRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -495,6 +563,10 @@ var Paxos_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _Paxos_Accept_Handler,
 		},
 		{
+			MethodName: "AcceptReply",
+			Handler:    _Paxos_AcceptReply_Handler,
+		},
+		{
 			MethodName: "Commit",
 			Handler:    _Paxos_Commit_Handler,
 		},
@@ -503,12 +575,16 @@ var Paxos_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _Paxos_Prepare_Handler,
 		},
 		{
-			MethodName: "HeartBeat",
-			Handler:    _Paxos_HeartBeat_Handler,
+			MethodName: "PrepareReply",
+			Handler:    _Paxos_PrepareReply_Handler,
 		},
 		{
 			MethodName: "NewView",
 			Handler:    _Paxos_NewView_Handler,
+		},
+		{
+			MethodName: "HeartBeat",
+			Handler:    _Paxos_HeartBeat_Handler,
 		},
 		{
 			MethodName: "KillRessurrect",
@@ -533,6 +609,108 @@ var Paxos_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "KillLeader",
 			Handler:    _Paxos_KillLeader_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "proto/paxos.proto",
+}
+
+const (
+	ClientListener_Reply_FullMethodName = "/ClientListener/Reply"
+)
+
+// ClientListenerClient is the client API for ClientListener service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+type ClientListenerClient interface {
+	Reply(ctx context.Context, in *ClientReply, opts ...grpc.CallOption) (*emptypb.Empty, error)
+}
+
+type clientListenerClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewClientListenerClient(cc grpc.ClientConnInterface) ClientListenerClient {
+	return &clientListenerClient{cc}
+}
+
+func (c *clientListenerClient) Reply(ctx context.Context, in *ClientReply, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, ClientListener_Reply_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ClientListenerServer is the server API for ClientListener service.
+// All implementations must embed UnimplementedClientListenerServer
+// for forward compatibility.
+type ClientListenerServer interface {
+	Reply(context.Context, *ClientReply) (*emptypb.Empty, error)
+	mustEmbedUnimplementedClientListenerServer()
+}
+
+// UnimplementedClientListenerServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedClientListenerServer struct{}
+
+func (UnimplementedClientListenerServer) Reply(context.Context, *ClientReply) (*emptypb.Empty, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method Reply not implemented")
+}
+func (UnimplementedClientListenerServer) mustEmbedUnimplementedClientListenerServer() {}
+func (UnimplementedClientListenerServer) testEmbeddedByValue()                        {}
+
+// UnsafeClientListenerServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to ClientListenerServer will
+// result in compilation errors.
+type UnsafeClientListenerServer interface {
+	mustEmbedUnimplementedClientListenerServer()
+}
+
+func RegisterClientListenerServer(s grpc.ServiceRegistrar, srv ClientListenerServer) {
+	// If the following call pancis, it indicates UnimplementedClientListenerServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&ClientListener_ServiceDesc, srv)
+}
+
+func _ClientListener_Reply_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ClientReply)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ClientListenerServer).Reply(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ClientListener_Reply_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ClientListenerServer).Reply(ctx, req.(*ClientReply))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// ClientListener_ServiceDesc is the grpc.ServiceDesc for ClientListener service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var ClientListener_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "ClientListener",
+	HandlerType: (*ClientListenerServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "Reply",
+			Handler:    _ClientListener_Reply_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
