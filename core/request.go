@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	pb "paxos/proto"
-	"paxos/utils"
 	"time"
 
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -88,22 +87,26 @@ func (s *PaxosServer) waitForConsensusAndReply(seq int64, ballot *pb.BallotNum, 
 		Value:        result.Value,
 	}
 
-	// Callback to client
-	if req.GetReplyAddress() != "" {
-		conn, err := utils.Connect(req.GetReplyAddress())
-		if err != nil {
-			log.Printf("Failed to connect to client at %s: %v", req.GetReplyAddress(), err)
-			return
-		}
-		defer conn.Close()
-
-		// TODO: cache the client and use it to send the reply
-
-		client := pb.NewClientListenerClient(conn)
-		// UPDATED: Calling Response instead of OnTransactionComplete
-		_, err = client.Reply(context.Background(), reply)
-		if err != nil {
-			log.Printf("Failed to send callback to client: %v", err)
-		}
+	replyAddr := req.GetReplyAddress()
+	if replyAddr == "" {
+		return
 	}
+
+	client, ok := s.getReplyClient(replyAddr)
+	if !ok {
+		log.Printf("No reply client configured for %s", replyAddr)
+		return
+	}
+
+	_, err := client.Reply(context.Background(), reply)
+	if err != nil {
+		log.Printf("Failed to send callback to client: %v", err)
+	}
+}
+
+func (s *PaxosServer) getReplyClient(address string) (pb.ClientListenerClient, bool) {
+	s.ReplyClientsMu.RLock()
+	client, ok := s.ReplyClients[address]
+	s.ReplyClientsMu.RUnlock()
+	return client, ok
 }

@@ -72,6 +72,16 @@ func main() {
 		AcceptVotes:        make(map[int64]map[string]bool),
 		NewViewAcks:        make(map[int64][]*pb.Accepted),
 		LastReplyTimestamp: make(map[string]int64),
+		ReplyClients:       make(map[string]pb.ClientListenerClient),
+	}
+
+	replyAddr := "localhost:50056"
+	replyConn, err := utils.Connect(replyAddr)
+	if err != nil {
+		log.Printf("[Node: %s] Failed to connect to reply listener %s: %v\n", ps.NodeId, replyAddr, err)
+	} else {
+		ps.ReplyClients[replyAddr] = pb.NewClientListenerClient(replyConn)
+		defer replyConn.Close()
 	}
 
 	for _, peer := range peers {
