@@ -61,7 +61,13 @@ func (s *PaxosServer) Accept(ctx context.Context, request *pb.AcceptRequest) (*e
 	if err != nil {
 		return nil, fmt.Errorf("failed to write to accept log in redis: %w", err)
 	}
+
 	log.Printf("Accepted proposal for seq %d with ballot %v\n", request.GetSequenceNumber(), request.GetBallotNumber())
+
+	s.AllAcceptedEntries[entry.AcceptSeq] = entry
+	if entry.AcceptSeq > s.HighAcceptedSequenceNumber {
+		s.HighAcceptedSequenceNumber = entry.AcceptSeq
+	}
 
 	accepted := &pb.Accepted{
 		BallotNumber:   request.GetBallotNumber(),
