@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/grpc"
@@ -48,6 +49,8 @@ var (
 
 	listener        *ResponseListener
 	listenerAddress string
+
+	timestampCounter int64
 )
 
 func setPrimaryNode(node string) {
@@ -260,24 +263,17 @@ func (c *Client) SubmitTransaction(ctx context.Context, paxosClient proto.PaxosC
 }
 
 func fireTransactionsInParallel(transactions TransactionSet, clients map[string]*Client, nodes []string) {
-	clientTxsInSet := make(map[string][]TransactionInfo)
-	for _, tx := range transactions.transactions {
-		clientTxsInSet[tx.fromId] = append(clientTxsInSet[tx.fromId], tx)
-	}
-
 	//log.Println("Starting to fire transactions for set", transactions.id)
 
-	for ClientId, clientTxs := range clientTxsInSet {
-		go func(ClientId string, clientTxs []TransactionInfo) {
-			client := clients[ClientId]
-			for _, tx := range clientTxs {
-				timestamp := time.Now().UnixNano()
-				success := false
-				for !success {
-					success = trySendTransaction(client, tx, timestamp, nodes)
-				}
+	for _, tx := range transactions.transactions {
+		go func(tx TransactionInfo) {
+			client := clients[tx.fromId]
+			timestamp := atomic.AddInt64(&timestampCounter, 1)
+			success := false
+			for !success {
+				success = trySendTransaction(client, tx, timestamp, nodes)
 			}
-		}(ClientId, clientTxs)
+		}(tx)
 	}
 	//log.Println("Finished executing", len(transactions.transactions), "transactions in set", transactions.id)
 }
