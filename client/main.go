@@ -463,7 +463,7 @@ func main() {
 		clientId := string(rune('A' + i))
 		clients[clientId] = &Client{
 			id:      clientId,
-			timeout: 3 * time.Second,
+			timeout: 500 * time.Millisecond,
 		}
 	}
 	file, err := os.Open(*csvPath)
