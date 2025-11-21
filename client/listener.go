@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"log"
 	"paxos/proto"
 	"sync"
 
@@ -35,7 +34,7 @@ func (l *ResponseListener) Reply(ctx context.Context, reply *proto.ClientReply) 
 		default:
 		}
 	} else {
-		log.Printf("Received reply for unknown request: %s", key)
+		// log.Printf("Received reply for unknown request: %s", key)
 	}
 	return &emptypb.Empty{}, nil
 }
