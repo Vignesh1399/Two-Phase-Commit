@@ -96,8 +96,21 @@ func main() {
 
 	pb.RegisterPaxosServer(s, ps)
 
-	log.Printf("[Node: %s] Server initialized. Resetting election timer to start consensus lifecycle.\n", ps.NodeId)
-	ps.ResetElectionTimer()
+	// If this is node n1 (port 50051), make it leader immediately
+	if *port == 50051 {
+		ps.Mu.Lock()
+		ps.CurrentBallot = &pb.BallotNum{
+			BallotSequenceNumber: 0,
+			ProcessId:            int64(*port),
+		}
+		ps.BecomeLeader()
+		ps.Mu.Unlock()
+		log.Printf("[Node: %s] Initialized as Leader. Starting heartbeat.\n", ps.NodeId)
+	} else {
+		log.Printf("[Node: %s] Server initialized. Resetting election timer to start consensus lifecycle.\n", ps.NodeId)
+		time.Sleep(time.Second)
+		ps.ResetElectionTimer()
+	}
 
 	log.Println("server listening at", lis.Addr())
 	go func() {

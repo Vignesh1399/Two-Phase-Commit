@@ -34,7 +34,9 @@ func (s *PaxosServer) KillLeader(ctx context.Context, request *pb.KillLeaderRequ
 	if s.State == Leader {
 		log.Printf("[Node: %s] Killing leader node\n", s.NodeId)
 		s.State = Dead
-		s.ElectionTimer.Stop()
+		if s.ElectionTimer != nil {
+			s.ElectionTimer.Stop()
+		}
 		return &pb.KillLeaderResponse{}, nil
 	}
 	log.Printf("[Node: %s] Node is not the leader, cannot kill\n", s.NodeId)
