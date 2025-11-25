@@ -76,15 +76,6 @@ func (s *PaxosServer) IsRequestTimestampValid(clientId string, requestTimestamp 
 	return requestTimestamp <= lastReplyTimestamp
 }
 
-func (s *PaxosServer) updateLastReplyTimestamp(clientId string, timestamp int64) {
-	s.Mu.Lock()
-	defer s.Mu.Unlock()
-	if s.LastReplyTimestamp == nil {
-		s.LastReplyTimestamp = make(map[string]int64)
-	}
-	s.LastReplyTimestamp[clientId] = timestamp
-}
-
 type PaxosServer struct {
 	pb.UnimplementedPaxosServer
 	RedisClient    *redis.Client

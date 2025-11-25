@@ -109,10 +109,6 @@ func (s *PaxosServer) waitForConsensusAndReply(seq int64, ballot *pb.BallotNum, 
 		s.Mu.Unlock()
 	}
 
-	if success {
-		s.updateLastReplyTimestamp(req.GetClientId(), req.GetTimestamp())
-	}
-
 	reply := &pb.ClientReply{
 		BallotNumber: ballot,
 		Timestamp:    req.GetTimestamp(),
