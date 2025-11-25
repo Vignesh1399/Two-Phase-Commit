@@ -120,4 +120,40 @@ type PaxosServer struct {
 
 	NodesPerCluster int // Number of nodes per cluster
 	NumShards       int // Number of shards
+
+	// Lock management (in-memory for fast access)
+	LockTable map[string]bool // clientId -> locked status
+	LockMu    sync.RWMutex    // Separate mutex for lock table
+
+	// 2PC Coordinator state (for transactions where this cluster is coordinator)
+	CoordinatorState   map[string]*TwoPCCoordinatorState // key: "timestamp_clientId"
+	CoordinatorStateMu sync.RWMutex
+
+	// 2PC Participant state (for transactions where this cluster is participant)
+	ParticipantState   map[string]*TwoPCParticipantState // key: "timestamp_clientId"
+	ParticipantStateMu sync.RWMutex
+}
+
+// TwoPCCoordinatorState tracks the state of a 2PC transaction from coordinator's perspective
+type TwoPCCoordinatorState struct {
+	Transaction      *pb.Transaction
+	Timestamp        int64
+	ClientID         string
+	SequenceNumber   int64
+	PreparePhase     bool      // true if prepare phase Paxos completed
+	CommitPhase      bool      // true if commit phase Paxos completed
+	ParticipantReady bool      // true if participant sent PREPARED
+	Aborted          bool      // true if transaction was aborted
+	PreparedChan     chan bool // Channel to receive PREPARED/ABORT response (async)
+}
+
+// TwoPCParticipantState tracks the state of a 2PC transaction from participant's perspective
+type TwoPCParticipantState struct {
+	Transaction    *pb.Transaction
+	Timestamp      int64
+	ClientID       string
+	SequenceNumber int64
+	PreparePhase   bool // true if prepare phase Paxos completed
+	CommitPhase    bool // true if commit phase Paxos completed
+	Aborted        bool // true if transaction was aborted
 }

@@ -68,6 +68,59 @@ func (OpType) EnumDescriptor() ([]byte, []int) {
 	return file_proto_paxos_proto_rawDescGZIP(), []int{0}
 }
 
+// Phase indicator for 2PC protocol
+type TwoPCPhase int32
+
+const (
+	TwoPCPhase_INTRA_SHARD TwoPCPhase = 0 // For intra-shard transactions
+	TwoPCPhase_PREPARE     TwoPCPhase = 1 // Prepare phase (P)
+	TwoPCPhase_COMMIT      TwoPCPhase = 2 // Commit phase (C)
+	TwoPCPhase_ABORT       TwoPCPhase = 3 // Abort phase (A)
+)
+
+// Enum value maps for TwoPCPhase.
+var (
+	TwoPCPhase_name = map[int32]string{
+		0: "INTRA_SHARD",
+		1: "PREPARE",
+		2: "COMMIT",
+		3: "ABORT",
+	}
+	TwoPCPhase_value = map[string]int32{
+		"INTRA_SHARD": 0,
+		"PREPARE":     1,
+		"COMMIT":      2,
+		"ABORT":       3,
+	}
+)
+
+func (x TwoPCPhase) Enum() *TwoPCPhase {
+	p := new(TwoPCPhase)
+	*p = x
+	return p
+}
+
+func (x TwoPCPhase) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (TwoPCPhase) Descriptor() protoreflect.EnumDescriptor {
+	return file_proto_paxos_proto_enumTypes[1].Descriptor()
+}
+
+func (TwoPCPhase) Type() protoreflect.EnumType {
+	return &file_proto_paxos_proto_enumTypes[1]
+}
+
+func (x TwoPCPhase) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use TwoPCPhase.Descriptor instead.
+func (TwoPCPhase) EnumDescriptor() ([]byte, []int) {
+	return file_proto_paxos_proto_rawDescGZIP(), []int{1}
+}
+
 // BallotNum composed of a sequence number and the proposer's unique ID.
 type BallotNum struct {
 	state                protoimpl.MessageState `protogen:"open.v1"`
@@ -342,6 +395,7 @@ type AcceptRequest struct {
 	SequenceNumber int64                  `protobuf:"varint,2,opt,name=sequence_number,json=sequenceNumber,proto3" json:"sequence_number,omitempty"`
 	Message        *ClientRequest         `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
 	NodeId         string                 `protobuf:"bytes,4,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	Phase          TwoPCPhase             `protobuf:"varint,5,opt,name=phase,proto3,enum=TwoPCPhase" json:"phase,omitempty"` // Phase for 2PC transactions
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -404,12 +458,20 @@ func (x *AcceptRequest) GetNodeId() string {
 	return ""
 }
 
+func (x *AcceptRequest) GetPhase() TwoPCPhase {
+	if x != nil {
+		return x.Phase
+	}
+	return TwoPCPhase_INTRA_SHARD
+}
+
 type Accepted struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	BallotNumber   *BallotNum             `protobuf:"bytes,1,opt,name=ballot_number,json=ballotNumber,proto3" json:"ballot_number,omitempty"`
 	SequenceNumber int64                  `protobuf:"varint,2,opt,name=sequence_number,json=sequenceNumber,proto3" json:"sequence_number,omitempty"`
 	Message        *ClientRequest         `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
 	NodeId         string                 `protobuf:"bytes,4,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	Phase          TwoPCPhase             `protobuf:"varint,5,opt,name=phase,proto3,enum=TwoPCPhase" json:"phase,omitempty"` // Phase for 2PC transactions
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -472,11 +534,19 @@ func (x *Accepted) GetNodeId() string {
 	return ""
 }
 
+func (x *Accepted) GetPhase() TwoPCPhase {
+	if x != nil {
+		return x.Phase
+	}
+	return TwoPCPhase_INTRA_SHARD
+}
+
 type CommitRequest struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	BallotNumber   *BallotNum             `protobuf:"bytes,1,opt,name=ballot_number,json=ballotNumber,proto3" json:"ballot_number,omitempty"`
 	SequenceNumber int64                  `protobuf:"varint,2,opt,name=sequence_number,json=sequenceNumber,proto3" json:"sequence_number,omitempty"`
 	Message        *ClientRequest         `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
+	Phase          TwoPCPhase             `protobuf:"varint,4,opt,name=phase,proto3,enum=TwoPCPhase" json:"phase,omitempty"` // Phase for 2PC transactions
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -530,6 +600,13 @@ func (x *CommitRequest) GetMessage() *ClientRequest {
 		return x.Message
 	}
 	return nil
+}
+
+func (x *CommitRequest) GetPhase() TwoPCPhase {
+	if x != nil {
+		return x.Phase
+	}
+	return TwoPCPhase_INTRA_SHARD
 }
 
 type PrepareRequest struct {
@@ -589,6 +666,7 @@ type AcceptLogEntry struct {
 	AcceptNum     *BallotNum             `protobuf:"bytes,1,opt,name=accept_num,json=acceptNum,proto3" json:"accept_num,omitempty"`
 	AcceptSeq     int64                  `protobuf:"varint,2,opt,name=accept_seq,json=acceptSeq,proto3" json:"accept_seq,omitempty"`
 	AcceptVal     *ClientRequest         `protobuf:"bytes,3,opt,name=accept_val,json=acceptVal,proto3" json:"accept_val,omitempty"`
+	Phase         TwoPCPhase             `protobuf:"varint,4,opt,name=phase,proto3,enum=TwoPCPhase" json:"phase,omitempty"` // Phase for 2PC transactions
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -642,6 +720,13 @@ func (x *AcceptLogEntry) GetAcceptVal() *ClientRequest {
 		return x.AcceptVal
 	}
 	return nil
+}
+
+func (x *AcceptLogEntry) GetPhase() TwoPCPhase {
+	if x != nil {
+		return x.Phase
+	}
+	return TwoPCPhase_INTRA_SHARD
 }
 
 type Promise struct {
@@ -1252,6 +1337,359 @@ func (*KillLeaderResponse) Descriptor() ([]byte, []int) {
 	return file_proto_paxos_proto_rawDescGZIP(), []int{22}
 }
 
+// Sent from coordinator to participant to start prepare phase
+type TwoPCPrepare struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Transaction    *Transaction           `protobuf:"bytes,1,opt,name=transaction,proto3" json:"transaction,omitempty"`
+	Timestamp      int64                  `protobuf:"varint,2,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
+	ClientId       string                 `protobuf:"bytes,3,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	SequenceNumber int64                  `protobuf:"varint,4,opt,name=sequence_number,json=sequenceNumber,proto3" json:"sequence_number,omitempty"` // Sequence number assigned by coordinator
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *TwoPCPrepare) Reset() {
+	*x = TwoPCPrepare{}
+	mi := &file_proto_paxos_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TwoPCPrepare) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TwoPCPrepare) ProtoMessage() {}
+
+func (x *TwoPCPrepare) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_paxos_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TwoPCPrepare.ProtoReflect.Descriptor instead.
+func (*TwoPCPrepare) Descriptor() ([]byte, []int) {
+	return file_proto_paxos_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *TwoPCPrepare) GetTransaction() *Transaction {
+	if x != nil {
+		return x.Transaction
+	}
+	return nil
+}
+
+func (x *TwoPCPrepare) GetTimestamp() int64 {
+	if x != nil {
+		return x.Timestamp
+	}
+	return 0
+}
+
+func (x *TwoPCPrepare) GetClientId() string {
+	if x != nil {
+		return x.ClientId
+	}
+	return ""
+}
+
+func (x *TwoPCPrepare) GetSequenceNumber() int64 {
+	if x != nil {
+		return x.SequenceNumber
+	}
+	return 0
+}
+
+// Sent from participant to coordinator indicating prepare success
+type TwoPCPrepared struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Transaction    *Transaction           `protobuf:"bytes,1,opt,name=transaction,proto3" json:"transaction,omitempty"`
+	Timestamp      int64                  `protobuf:"varint,2,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
+	ClientId       string                 `protobuf:"bytes,3,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	SequenceNumber int64                  `protobuf:"varint,4,opt,name=sequence_number,json=sequenceNumber,proto3" json:"sequence_number,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *TwoPCPrepared) Reset() {
+	*x = TwoPCPrepared{}
+	mi := &file_proto_paxos_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TwoPCPrepared) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TwoPCPrepared) ProtoMessage() {}
+
+func (x *TwoPCPrepared) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_paxos_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TwoPCPrepared.ProtoReflect.Descriptor instead.
+func (*TwoPCPrepared) Descriptor() ([]byte, []int) {
+	return file_proto_paxos_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *TwoPCPrepared) GetTransaction() *Transaction {
+	if x != nil {
+		return x.Transaction
+	}
+	return nil
+}
+
+func (x *TwoPCPrepared) GetTimestamp() int64 {
+	if x != nil {
+		return x.Timestamp
+	}
+	return 0
+}
+
+func (x *TwoPCPrepared) GetClientId() string {
+	if x != nil {
+		return x.ClientId
+	}
+	return ""
+}
+
+func (x *TwoPCPrepared) GetSequenceNumber() int64 {
+	if x != nil {
+		return x.SequenceNumber
+	}
+	return 0
+}
+
+// Sent from coordinator to participant to commit the transaction
+type TwoPCCommit struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Transaction    *Transaction           `protobuf:"bytes,1,opt,name=transaction,proto3" json:"transaction,omitempty"`
+	Timestamp      int64                  `protobuf:"varint,2,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
+	ClientId       string                 `protobuf:"bytes,3,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	SequenceNumber int64                  `protobuf:"varint,4,opt,name=sequence_number,json=sequenceNumber,proto3" json:"sequence_number,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *TwoPCCommit) Reset() {
+	*x = TwoPCCommit{}
+	mi := &file_proto_paxos_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TwoPCCommit) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TwoPCCommit) ProtoMessage() {}
+
+func (x *TwoPCCommit) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_paxos_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TwoPCCommit.ProtoReflect.Descriptor instead.
+func (*TwoPCCommit) Descriptor() ([]byte, []int) {
+	return file_proto_paxos_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *TwoPCCommit) GetTransaction() *Transaction {
+	if x != nil {
+		return x.Transaction
+	}
+	return nil
+}
+
+func (x *TwoPCCommit) GetTimestamp() int64 {
+	if x != nil {
+		return x.Timestamp
+	}
+	return 0
+}
+
+func (x *TwoPCCommit) GetClientId() string {
+	if x != nil {
+		return x.ClientId
+	}
+	return ""
+}
+
+func (x *TwoPCCommit) GetSequenceNumber() int64 {
+	if x != nil {
+		return x.SequenceNumber
+	}
+	return 0
+}
+
+// Sent from coordinator to participant to abort the transaction
+type TwoPCAbort struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Transaction    *Transaction           `protobuf:"bytes,1,opt,name=transaction,proto3" json:"transaction,omitempty"`
+	Timestamp      int64                  `protobuf:"varint,2,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
+	ClientId       string                 `protobuf:"bytes,3,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	SequenceNumber int64                  `protobuf:"varint,4,opt,name=sequence_number,json=sequenceNumber,proto3" json:"sequence_number,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *TwoPCAbort) Reset() {
+	*x = TwoPCAbort{}
+	mi := &file_proto_paxos_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TwoPCAbort) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TwoPCAbort) ProtoMessage() {}
+
+func (x *TwoPCAbort) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_paxos_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TwoPCAbort.ProtoReflect.Descriptor instead.
+func (*TwoPCAbort) Descriptor() ([]byte, []int) {
+	return file_proto_paxos_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *TwoPCAbort) GetTransaction() *Transaction {
+	if x != nil {
+		return x.Transaction
+	}
+	return nil
+}
+
+func (x *TwoPCAbort) GetTimestamp() int64 {
+	if x != nil {
+		return x.Timestamp
+	}
+	return 0
+}
+
+func (x *TwoPCAbort) GetClientId() string {
+	if x != nil {
+		return x.ClientId
+	}
+	return ""
+}
+
+func (x *TwoPCAbort) GetSequenceNumber() int64 {
+	if x != nil {
+		return x.SequenceNumber
+	}
+	return 0
+}
+
+// Acknowledgment from participant to coordinator
+type TwoPCAck struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Transaction    *Transaction           `protobuf:"bytes,1,opt,name=transaction,proto3" json:"transaction,omitempty"`
+	Timestamp      int64                  `protobuf:"varint,2,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
+	ClientId       string                 `protobuf:"bytes,3,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	SequenceNumber int64                  `protobuf:"varint,4,opt,name=sequence_number,json=sequenceNumber,proto3" json:"sequence_number,omitempty"`
+	Success        bool                   `protobuf:"varint,5,opt,name=success,proto3" json:"success,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *TwoPCAck) Reset() {
+	*x = TwoPCAck{}
+	mi := &file_proto_paxos_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TwoPCAck) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TwoPCAck) ProtoMessage() {}
+
+func (x *TwoPCAck) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_paxos_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TwoPCAck.ProtoReflect.Descriptor instead.
+func (*TwoPCAck) Descriptor() ([]byte, []int) {
+	return file_proto_paxos_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *TwoPCAck) GetTransaction() *Transaction {
+	if x != nil {
+		return x.Transaction
+	}
+	return nil
+}
+
+func (x *TwoPCAck) GetTimestamp() int64 {
+	if x != nil {
+		return x.Timestamp
+	}
+	return 0
+}
+
+func (x *TwoPCAck) GetClientId() string {
+	if x != nil {
+		return x.ClientId
+	}
+	return ""
+}
+
+func (x *TwoPCAck) GetSequenceNumber() int64 {
+	if x != nil {
+		return x.SequenceNumber
+	}
+	return 0
+}
+
+func (x *TwoPCAck) GetSuccess() bool {
+	if x != nil {
+		return x.Success
+	}
+	return false
+}
+
 var File_proto_paxos_proto protoreflect.FileDescriptor
 
 const file_proto_paxos_proto_rawDesc = "" +
@@ -1278,28 +1716,31 @@ const file_proto_paxos_proto_rawDesc = "" +
 	"\ttimestamp\x18\x02 \x01(\x03R\ttimestamp\x12\x1b\n" +
 	"\tclient_id\x18\x03 \x01(\tR\bclientId\x12\x16\n" +
 	"\x06result\x18\x04 \x01(\bR\x06result\x12\x14\n" +
-	"\x05value\x18\x05 \x01(\tR\x05value\"\xac\x01\n" +
+	"\x05value\x18\x05 \x01(\tR\x05value\"\xcf\x01\n" +
 	"\rAcceptRequest\x12/\n" +
 	"\rballot_number\x18\x01 \x01(\v2\n" +
 	".BallotNumR\fballotNumber\x12'\n" +
 	"\x0fsequence_number\x18\x02 \x01(\x03R\x0esequenceNumber\x12(\n" +
 	"\amessage\x18\x03 \x01(\v2\x0e.ClientRequestR\amessage\x12\x17\n" +
-	"\anode_id\x18\x04 \x01(\tR\x06nodeId\"\xa7\x01\n" +
+	"\anode_id\x18\x04 \x01(\tR\x06nodeId\x12!\n" +
+	"\x05phase\x18\x05 \x01(\x0e2\v.TwoPCPhaseR\x05phase\"\xca\x01\n" +
 	"\bAccepted\x12/\n" +
 	"\rballot_number\x18\x01 \x01(\v2\n" +
 	".BallotNumR\fballotNumber\x12'\n" +
 	"\x0fsequence_number\x18\x02 \x01(\x03R\x0esequenceNumber\x12(\n" +
 	"\amessage\x18\x03 \x01(\v2\x0e.ClientRequestR\amessage\x12\x17\n" +
-	"\anode_id\x18\x04 \x01(\tR\x06nodeId\"\x93\x01\n" +
+	"\anode_id\x18\x04 \x01(\tR\x06nodeId\x12!\n" +
+	"\x05phase\x18\x05 \x01(\x0e2\v.TwoPCPhaseR\x05phase\"\xb6\x01\n" +
 	"\rCommitRequest\x12/\n" +
 	"\rballot_number\x18\x01 \x01(\v2\n" +
 	".BallotNumR\fballotNumber\x12'\n" +
 	"\x0fsequence_number\x18\x02 \x01(\x03R\x0esequenceNumber\x12(\n" +
-	"\amessage\x18\x03 \x01(\v2\x0e.ClientRequestR\amessage\"Z\n" +
+	"\amessage\x18\x03 \x01(\v2\x0e.ClientRequestR\amessage\x12!\n" +
+	"\x05phase\x18\x04 \x01(\x0e2\v.TwoPCPhaseR\x05phase\"Z\n" +
 	"\x0ePrepareRequest\x12/\n" +
 	"\rballot_number\x18\x01 \x01(\v2\n" +
 	".BallotNumR\fballotNumber\x12\x17\n" +
-	"\anode_id\x18\x02 \x01(\tR\x06nodeId\"\x89\x01\n" +
+	"\anode_id\x18\x02 \x01(\tR\x06nodeId\"\xac\x01\n" +
 	"\x0eAcceptLogEntry\x12)\n" +
 	"\n" +
 	"accept_num\x18\x01 \x01(\v2\n" +
@@ -1307,7 +1748,8 @@ const file_proto_paxos_proto_rawDesc = "" +
 	"\n" +
 	"accept_seq\x18\x02 \x01(\x03R\tacceptSeq\x12-\n" +
 	"\n" +
-	"accept_val\x18\x03 \x01(\v2\x0e.ClientRequestR\tacceptVal\"\x83\x01\n" +
+	"accept_val\x18\x03 \x01(\v2\x0e.ClientRequestR\tacceptVal\x12!\n" +
+	"\x05phase\x18\x04 \x01(\x0e2\v.TwoPCPhaseR\x05phase\"\x83\x01\n" +
 	"\aPromise\x12/\n" +
 	"\rballot_number\x18\x01 \x01(\v2\n" +
 	".BallotNumR\fballotNumber\x12.\n" +
@@ -1338,10 +1780,44 @@ const file_proto_paxos_proto_rawDesc = "" +
 	"\x13PrintStatusResponse\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\"\x13\n" +
 	"\x11KillLeaderRequest\"\x14\n" +
-	"\x12KillLeaderResponse* \n" +
+	"\x12KillLeaderResponse\"\xa2\x01\n" +
+	"\fTwoPCPrepare\x12.\n" +
+	"\vtransaction\x18\x01 \x01(\v2\f.TransactionR\vtransaction\x12\x1c\n" +
+	"\ttimestamp\x18\x02 \x01(\x03R\ttimestamp\x12\x1b\n" +
+	"\tclient_id\x18\x03 \x01(\tR\bclientId\x12'\n" +
+	"\x0fsequence_number\x18\x04 \x01(\x03R\x0esequenceNumber\"\xa3\x01\n" +
+	"\rTwoPCPrepared\x12.\n" +
+	"\vtransaction\x18\x01 \x01(\v2\f.TransactionR\vtransaction\x12\x1c\n" +
+	"\ttimestamp\x18\x02 \x01(\x03R\ttimestamp\x12\x1b\n" +
+	"\tclient_id\x18\x03 \x01(\tR\bclientId\x12'\n" +
+	"\x0fsequence_number\x18\x04 \x01(\x03R\x0esequenceNumber\"\xa1\x01\n" +
+	"\vTwoPCCommit\x12.\n" +
+	"\vtransaction\x18\x01 \x01(\v2\f.TransactionR\vtransaction\x12\x1c\n" +
+	"\ttimestamp\x18\x02 \x01(\x03R\ttimestamp\x12\x1b\n" +
+	"\tclient_id\x18\x03 \x01(\tR\bclientId\x12'\n" +
+	"\x0fsequence_number\x18\x04 \x01(\x03R\x0esequenceNumber\"\xa0\x01\n" +
+	"\n" +
+	"TwoPCAbort\x12.\n" +
+	"\vtransaction\x18\x01 \x01(\v2\f.TransactionR\vtransaction\x12\x1c\n" +
+	"\ttimestamp\x18\x02 \x01(\x03R\ttimestamp\x12\x1b\n" +
+	"\tclient_id\x18\x03 \x01(\tR\bclientId\x12'\n" +
+	"\x0fsequence_number\x18\x04 \x01(\x03R\x0esequenceNumber\"\xb8\x01\n" +
+	"\bTwoPCAck\x12.\n" +
+	"\vtransaction\x18\x01 \x01(\v2\f.TransactionR\vtransaction\x12\x1c\n" +
+	"\ttimestamp\x18\x02 \x01(\x03R\ttimestamp\x12\x1b\n" +
+	"\tclient_id\x18\x03 \x01(\tR\bclientId\x12'\n" +
+	"\x0fsequence_number\x18\x04 \x01(\x03R\x0esequenceNumber\x12\x18\n" +
+	"\asuccess\x18\x05 \x01(\bR\asuccess* \n" +
 	"\x06OpType\x12\f\n" +
 	"\bTRANSFER\x10\x00\x12\b\n" +
-	"\x04READ\x10\x012\xfe\x05\n" +
+	"\x04READ\x10\x01*A\n" +
+	"\n" +
+	"TwoPCPhase\x12\x0f\n" +
+	"\vINTRA_SHARD\x10\x00\x12\v\n" +
+	"\aPREPARE\x10\x01\x12\n" +
+	"\n" +
+	"\x06COMMIT\x10\x02\x12\t\n" +
+	"\x05ABORT\x10\x032\x9e\b\n" +
 	"\x05Paxos\x123\n" +
 	"\aRequest\x12\x0e.ClientRequest\x1a\x16.google.protobuf.Empty\"\x00\x122\n" +
 	"\x06Accept\x12\x0e.AcceptRequest\x1a\x16.google.protobuf.Empty\"\x00\x122\n" +
@@ -1357,7 +1833,12 @@ const file_proto_paxos_proto_rawDesc = "" +
 	"\vPrintStatus\x12\x13.PrintStatusRequest\x1a\x14.PrintStatusResponse\"\x00\x122\n" +
 	"\tPrintView\x12\x10.PrintLogRequest\x1a\x11.PrintLogResponse\"\x00\x127\n" +
 	"\n" +
-	"KillLeader\x12\x12.KillLeaderRequest\x1a\x13.KillLeaderResponse\"\x002A\n" +
+	"KillLeader\x12\x12.KillLeaderRequest\x1a\x13.KillLeaderResponse\"\x00\x12:\n" +
+	"\x0fTwoPCPrepareRPC\x12\r.TwoPCPrepare\x1a\x16.google.protobuf.Empty\"\x00\x12<\n" +
+	"\x10TwoPCPreparedRPC\x12\x0e.TwoPCPrepared\x1a\x16.google.protobuf.Empty\"\x00\x128\n" +
+	"\x0eTwoPCCommitRPC\x12\f.TwoPCCommit\x1a\x16.google.protobuf.Empty\"\x00\x126\n" +
+	"\rTwoPCAbortRPC\x12\v.TwoPCAbort\x1a\x16.google.protobuf.Empty\"\x00\x122\n" +
+	"\vTwoPCAckRPC\x12\t.TwoPCAck\x1a\x16.google.protobuf.Empty\"\x002A\n" +
 	"\x0eClientListener\x12/\n" +
 	"\x05Reply\x12\f.ClientReply\x1a\x16.google.protobuf.Empty\"\x00B\tZ\a./protob\x06proto3"
 
@@ -1373,88 +1854,113 @@ func file_proto_paxos_proto_rawDescGZIP() []byte {
 	return file_proto_paxos_proto_rawDescData
 }
 
-var file_proto_paxos_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_proto_paxos_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_proto_paxos_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_proto_paxos_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_proto_paxos_proto_goTypes = []any{
 	(OpType)(0),                   // 0: OpType
-	(*BallotNum)(nil),             // 1: BallotNum
-	(*Transaction)(nil),           // 2: Transaction
-	(*ClientRequest)(nil),         // 3: ClientRequest
-	(*ClientReply)(nil),           // 4: ClientReply
-	(*AcceptRequest)(nil),         // 5: AcceptRequest
-	(*Accepted)(nil),              // 6: Accepted
-	(*CommitRequest)(nil),         // 7: CommitRequest
-	(*PrepareRequest)(nil),        // 8: PrepareRequest
-	(*AcceptLogEntry)(nil),        // 9: AcceptLogEntry
-	(*Promise)(nil),               // 10: Promise
-	(*NewViewRequest)(nil),        // 11: NewViewRequest
-	(*NewViewResponse)(nil),       // 12: NewViewResponse
-	(*HeartBeatRequest)(nil),      // 13: HeartBeatRequest
-	(*HeartBeatResponse)(nil),     // 14: HeartBeatResponse
-	(*KillRessurrectRequest)(nil), // 15: KillRessurrectRequest
-	(*PrintDBRequest)(nil),        // 16: PrintDBRequest
-	(*PrintDBResponse)(nil),       // 17: PrintDBResponse
-	(*PrintLogRequest)(nil),       // 18: PrintLogRequest
-	(*PrintLogResponse)(nil),      // 19: PrintLogResponse
-	(*PrintStatusRequest)(nil),    // 20: PrintStatusRequest
-	(*PrintStatusResponse)(nil),   // 21: PrintStatusResponse
-	(*KillLeaderRequest)(nil),     // 22: KillLeaderRequest
-	(*KillLeaderResponse)(nil),    // 23: KillLeaderResponse
-	(*emptypb.Empty)(nil),         // 24: google.protobuf.Empty
+	(TwoPCPhase)(0),               // 1: TwoPCPhase
+	(*BallotNum)(nil),             // 2: BallotNum
+	(*Transaction)(nil),           // 3: Transaction
+	(*ClientRequest)(nil),         // 4: ClientRequest
+	(*ClientReply)(nil),           // 5: ClientReply
+	(*AcceptRequest)(nil),         // 6: AcceptRequest
+	(*Accepted)(nil),              // 7: Accepted
+	(*CommitRequest)(nil),         // 8: CommitRequest
+	(*PrepareRequest)(nil),        // 9: PrepareRequest
+	(*AcceptLogEntry)(nil),        // 10: AcceptLogEntry
+	(*Promise)(nil),               // 11: Promise
+	(*NewViewRequest)(nil),        // 12: NewViewRequest
+	(*NewViewResponse)(nil),       // 13: NewViewResponse
+	(*HeartBeatRequest)(nil),      // 14: HeartBeatRequest
+	(*HeartBeatResponse)(nil),     // 15: HeartBeatResponse
+	(*KillRessurrectRequest)(nil), // 16: KillRessurrectRequest
+	(*PrintDBRequest)(nil),        // 17: PrintDBRequest
+	(*PrintDBResponse)(nil),       // 18: PrintDBResponse
+	(*PrintLogRequest)(nil),       // 19: PrintLogRequest
+	(*PrintLogResponse)(nil),      // 20: PrintLogResponse
+	(*PrintStatusRequest)(nil),    // 21: PrintStatusRequest
+	(*PrintStatusResponse)(nil),   // 22: PrintStatusResponse
+	(*KillLeaderRequest)(nil),     // 23: KillLeaderRequest
+	(*KillLeaderResponse)(nil),    // 24: KillLeaderResponse
+	(*TwoPCPrepare)(nil),          // 25: TwoPCPrepare
+	(*TwoPCPrepared)(nil),         // 26: TwoPCPrepared
+	(*TwoPCCommit)(nil),           // 27: TwoPCCommit
+	(*TwoPCAbort)(nil),            // 28: TwoPCAbort
+	(*TwoPCAck)(nil),              // 29: TwoPCAck
+	(*emptypb.Empty)(nil),         // 30: google.protobuf.Empty
 }
 var file_proto_paxos_proto_depIdxs = []int32{
 	0,  // 0: Transaction.op:type_name -> OpType
-	2,  // 1: ClientRequest.transaction:type_name -> Transaction
-	1,  // 2: ClientReply.ballot_number:type_name -> BallotNum
-	1,  // 3: AcceptRequest.ballot_number:type_name -> BallotNum
-	3,  // 4: AcceptRequest.message:type_name -> ClientRequest
-	1,  // 5: Accepted.ballot_number:type_name -> BallotNum
-	3,  // 6: Accepted.message:type_name -> ClientRequest
-	1,  // 7: CommitRequest.ballot_number:type_name -> BallotNum
-	3,  // 8: CommitRequest.message:type_name -> ClientRequest
-	1,  // 9: PrepareRequest.ballot_number:type_name -> BallotNum
-	1,  // 10: AcceptLogEntry.accept_num:type_name -> BallotNum
-	3,  // 11: AcceptLogEntry.accept_val:type_name -> ClientRequest
-	1,  // 12: Promise.ballot_number:type_name -> BallotNum
-	9,  // 13: Promise.accept_log:type_name -> AcceptLogEntry
-	1,  // 14: NewViewRequest.ballot_number:type_name -> BallotNum
-	9,  // 15: NewViewRequest.accept_log:type_name -> AcceptLogEntry
-	6,  // 16: NewViewResponse.accepted_log:type_name -> Accepted
-	3,  // 17: Paxos.Request:input_type -> ClientRequest
-	5,  // 18: Paxos.Accept:input_type -> AcceptRequest
-	6,  // 19: Paxos.AcceptReply:input_type -> Accepted
-	7,  // 20: Paxos.Commit:input_type -> CommitRequest
-	8,  // 21: Paxos.Prepare:input_type -> PrepareRequest
-	10, // 22: Paxos.PrepareReply:input_type -> Promise
-	11, // 23: Paxos.NewView:input_type -> NewViewRequest
-	13, // 24: Paxos.HeartBeat:input_type -> HeartBeatRequest
-	15, // 25: Paxos.KillRessurrect:input_type -> KillRessurrectRequest
-	16, // 26: Paxos.PrintDB:input_type -> PrintDBRequest
-	18, // 27: Paxos.PrintLog:input_type -> PrintLogRequest
-	20, // 28: Paxos.PrintStatus:input_type -> PrintStatusRequest
-	18, // 29: Paxos.PrintView:input_type -> PrintLogRequest
-	22, // 30: Paxos.KillLeader:input_type -> KillLeaderRequest
-	4,  // 31: ClientListener.Reply:input_type -> ClientReply
-	24, // 32: Paxos.Request:output_type -> google.protobuf.Empty
-	24, // 33: Paxos.Accept:output_type -> google.protobuf.Empty
-	24, // 34: Paxos.AcceptReply:output_type -> google.protobuf.Empty
-	24, // 35: Paxos.Commit:output_type -> google.protobuf.Empty
-	24, // 36: Paxos.Prepare:output_type -> google.protobuf.Empty
-	24, // 37: Paxos.PrepareReply:output_type -> google.protobuf.Empty
-	24, // 38: Paxos.NewView:output_type -> google.protobuf.Empty
-	14, // 39: Paxos.HeartBeat:output_type -> HeartBeatResponse
-	24, // 40: Paxos.KillRessurrect:output_type -> google.protobuf.Empty
-	17, // 41: Paxos.PrintDB:output_type -> PrintDBResponse
-	19, // 42: Paxos.PrintLog:output_type -> PrintLogResponse
-	21, // 43: Paxos.PrintStatus:output_type -> PrintStatusResponse
-	19, // 44: Paxos.PrintView:output_type -> PrintLogResponse
-	23, // 45: Paxos.KillLeader:output_type -> KillLeaderResponse
-	24, // 46: ClientListener.Reply:output_type -> google.protobuf.Empty
-	32, // [32:47] is the sub-list for method output_type
-	17, // [17:32] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	3,  // 1: ClientRequest.transaction:type_name -> Transaction
+	2,  // 2: ClientReply.ballot_number:type_name -> BallotNum
+	2,  // 3: AcceptRequest.ballot_number:type_name -> BallotNum
+	4,  // 4: AcceptRequest.message:type_name -> ClientRequest
+	1,  // 5: AcceptRequest.phase:type_name -> TwoPCPhase
+	2,  // 6: Accepted.ballot_number:type_name -> BallotNum
+	4,  // 7: Accepted.message:type_name -> ClientRequest
+	1,  // 8: Accepted.phase:type_name -> TwoPCPhase
+	2,  // 9: CommitRequest.ballot_number:type_name -> BallotNum
+	4,  // 10: CommitRequest.message:type_name -> ClientRequest
+	1,  // 11: CommitRequest.phase:type_name -> TwoPCPhase
+	2,  // 12: PrepareRequest.ballot_number:type_name -> BallotNum
+	2,  // 13: AcceptLogEntry.accept_num:type_name -> BallotNum
+	4,  // 14: AcceptLogEntry.accept_val:type_name -> ClientRequest
+	1,  // 15: AcceptLogEntry.phase:type_name -> TwoPCPhase
+	2,  // 16: Promise.ballot_number:type_name -> BallotNum
+	10, // 17: Promise.accept_log:type_name -> AcceptLogEntry
+	2,  // 18: NewViewRequest.ballot_number:type_name -> BallotNum
+	10, // 19: NewViewRequest.accept_log:type_name -> AcceptLogEntry
+	7,  // 20: NewViewResponse.accepted_log:type_name -> Accepted
+	3,  // 21: TwoPCPrepare.transaction:type_name -> Transaction
+	3,  // 22: TwoPCPrepared.transaction:type_name -> Transaction
+	3,  // 23: TwoPCCommit.transaction:type_name -> Transaction
+	3,  // 24: TwoPCAbort.transaction:type_name -> Transaction
+	3,  // 25: TwoPCAck.transaction:type_name -> Transaction
+	4,  // 26: Paxos.Request:input_type -> ClientRequest
+	6,  // 27: Paxos.Accept:input_type -> AcceptRequest
+	7,  // 28: Paxos.AcceptReply:input_type -> Accepted
+	8,  // 29: Paxos.Commit:input_type -> CommitRequest
+	9,  // 30: Paxos.Prepare:input_type -> PrepareRequest
+	11, // 31: Paxos.PrepareReply:input_type -> Promise
+	12, // 32: Paxos.NewView:input_type -> NewViewRequest
+	14, // 33: Paxos.HeartBeat:input_type -> HeartBeatRequest
+	16, // 34: Paxos.KillRessurrect:input_type -> KillRessurrectRequest
+	17, // 35: Paxos.PrintDB:input_type -> PrintDBRequest
+	19, // 36: Paxos.PrintLog:input_type -> PrintLogRequest
+	21, // 37: Paxos.PrintStatus:input_type -> PrintStatusRequest
+	19, // 38: Paxos.PrintView:input_type -> PrintLogRequest
+	23, // 39: Paxos.KillLeader:input_type -> KillLeaderRequest
+	25, // 40: Paxos.TwoPCPrepareRPC:input_type -> TwoPCPrepare
+	26, // 41: Paxos.TwoPCPreparedRPC:input_type -> TwoPCPrepared
+	27, // 42: Paxos.TwoPCCommitRPC:input_type -> TwoPCCommit
+	28, // 43: Paxos.TwoPCAbortRPC:input_type -> TwoPCAbort
+	29, // 44: Paxos.TwoPCAckRPC:input_type -> TwoPCAck
+	5,  // 45: ClientListener.Reply:input_type -> ClientReply
+	30, // 46: Paxos.Request:output_type -> google.protobuf.Empty
+	30, // 47: Paxos.Accept:output_type -> google.protobuf.Empty
+	30, // 48: Paxos.AcceptReply:output_type -> google.protobuf.Empty
+	30, // 49: Paxos.Commit:output_type -> google.protobuf.Empty
+	30, // 50: Paxos.Prepare:output_type -> google.protobuf.Empty
+	30, // 51: Paxos.PrepareReply:output_type -> google.protobuf.Empty
+	30, // 52: Paxos.NewView:output_type -> google.protobuf.Empty
+	15, // 53: Paxos.HeartBeat:output_type -> HeartBeatResponse
+	30, // 54: Paxos.KillRessurrect:output_type -> google.protobuf.Empty
+	18, // 55: Paxos.PrintDB:output_type -> PrintDBResponse
+	20, // 56: Paxos.PrintLog:output_type -> PrintLogResponse
+	22, // 57: Paxos.PrintStatus:output_type -> PrintStatusResponse
+	20, // 58: Paxos.PrintView:output_type -> PrintLogResponse
+	24, // 59: Paxos.KillLeader:output_type -> KillLeaderResponse
+	30, // 60: Paxos.TwoPCPrepareRPC:output_type -> google.protobuf.Empty
+	30, // 61: Paxos.TwoPCPreparedRPC:output_type -> google.protobuf.Empty
+	30, // 62: Paxos.TwoPCCommitRPC:output_type -> google.protobuf.Empty
+	30, // 63: Paxos.TwoPCAbortRPC:output_type -> google.protobuf.Empty
+	30, // 64: Paxos.TwoPCAckRPC:output_type -> google.protobuf.Empty
+	30, // 65: ClientListener.Reply:output_type -> google.protobuf.Empty
+	46, // [46:66] is the sub-list for method output_type
+	26, // [26:46] is the sub-list for method input_type
+	26, // [26:26] is the sub-list for extension type_name
+	26, // [26:26] is the sub-list for extension extendee
+	0,  // [0:26] is the sub-list for field type_name
 }
 
 func init() { file_proto_paxos_proto_init() }
@@ -1467,8 +1973,8 @@ func file_proto_paxos_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_paxos_proto_rawDesc), len(file_proto_paxos_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   23,
+			NumEnums:      2,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

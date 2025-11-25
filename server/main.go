@@ -112,6 +112,11 @@ func main() {
 		ReplyClients:               make(map[string]pb.ClientListenerClient),
 		NodesPerCluster:            *nodesPerCluster,
 		NumShards:                  *numShards,
+
+		// 2PC-specific initialization
+		LockTable:        make(map[string]bool),
+		CoordinatorState: make(map[string]*core.TwoPCCoordinatorState),
+		ParticipantState: make(map[string]*core.TwoPCParticipantState),
 	}
 
 	replyAddr := "localhost:50056"

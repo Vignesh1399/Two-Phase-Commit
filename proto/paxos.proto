@@ -14,6 +14,14 @@ enum OpType {
   READ = 1;
 }
 
+// Phase indicator for 2PC protocol
+enum TwoPCPhase {
+  INTRA_SHARD = 0;      // For intra-shard transactions
+  PREPARE = 1;   // Prepare phase (P)
+  COMMIT = 2;    // Commit phase (C)
+  ABORT = 3;     // Abort phase (A)
+}
+
 // A transaction for a transfer between two clients.
 message Transaction {
   string from_client_id = 1;
@@ -44,6 +52,7 @@ message AcceptRequest {
   int64 sequence_number = 2;
   ClientRequest message = 3;
   string node_id = 4;
+  TwoPCPhase phase = 5;  // Phase for 2PC transactions
 }
 
 message Accepted {
@@ -51,12 +60,14 @@ message Accepted {
   int64 sequence_number = 2;
   ClientRequest message = 3;
   string node_id = 4;
+  TwoPCPhase phase = 5;  // Phase for 2PC transactions
 }
 
 message CommitRequest {
   BallotNum ballot_number = 1;
   int64 sequence_number = 2;
   ClientRequest message = 3;
+  TwoPCPhase phase = 4;  // Phase for 2PC transactions
 }
 
 message PrepareRequest {
@@ -68,6 +79,7 @@ message AcceptLogEntry {
     BallotNum accept_num = 1;
     int64 accept_seq = 2;
     ClientRequest accept_val = 3;
+    TwoPCPhase phase = 4;  // Phase for 2PC transactions
 }
 
 message Promise {
@@ -120,6 +132,49 @@ message KillLeaderRequest {}
 
 message KillLeaderResponse {}
 
+// ============ 2PC Protocol Messages ============
+
+// Sent from coordinator to participant to start prepare phase
+message TwoPCPrepare {
+  Transaction transaction = 1;
+  int64 timestamp = 2;
+  string client_id = 3;
+  int64 sequence_number = 4;  // Sequence number assigned by coordinator
+}
+
+// Sent from participant to coordinator indicating prepare success
+message TwoPCPrepared {
+  Transaction transaction = 1;
+  int64 timestamp = 2;
+  string client_id = 3;
+  int64 sequence_number = 4;
+}
+
+// Sent from coordinator to participant to commit the transaction
+message TwoPCCommit {
+  Transaction transaction = 1;
+  int64 timestamp = 2;
+  string client_id = 3;
+  int64 sequence_number = 4;
+}
+
+// Sent from coordinator to participant to abort the transaction
+message TwoPCAbort {
+  Transaction transaction = 1;
+  int64 timestamp = 2;
+  string client_id = 3;
+  int64 sequence_number = 4;
+}
+
+// Acknowledgment from participant to coordinator
+message TwoPCAck {
+  Transaction transaction = 1;
+  int64 timestamp = 2;
+  string client_id = 3;
+  int64 sequence_number = 4;
+  bool success = 5;
+}
+
 
 service Paxos {
   rpc Request(ClientRequest) returns (google.protobuf.Empty) {}
@@ -142,6 +197,13 @@ service Paxos {
   rpc PrintStatus(PrintStatusRequest) returns (PrintStatusResponse) {}
   rpc PrintView(PrintLogRequest) returns (PrintLogResponse) {}
   rpc KillLeader(KillLeaderRequest) returns (KillLeaderResponse) {}
+  
+  // 2PC RPCs for cross-shard transactions
+  rpc TwoPCPrepareRPC(TwoPCPrepare) returns (google.protobuf.Empty) {}
+  rpc TwoPCPreparedRPC(TwoPCPrepared) returns (google.protobuf.Empty) {}
+  rpc TwoPCCommitRPC(TwoPCCommit) returns (google.protobuf.Empty) {}
+  rpc TwoPCAbortRPC(TwoPCAbort) returns (google.protobuf.Empty) {}
+  rpc TwoPCAckRPC(TwoPCAck) returns (google.protobuf.Empty) {}
 }
 
 service ClientListener {
