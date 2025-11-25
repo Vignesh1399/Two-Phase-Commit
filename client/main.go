@@ -11,7 +11,6 @@ import (
 	"os"
 	"paxos/proto"
 	"paxos/utils"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,6 +25,22 @@ type Client struct {
 	timeout time.Duration
 }
 
+type CommandType int
+
+const (
+	CmdTransaction CommandType = iota
+	CmdFailNode
+	CmdRecoverNode
+)
+
+type Command struct {
+	Type CommandType
+
+	TxInfo TransactionInfo
+
+	NodeID string // "n1", "n2"
+}
+
 type TransactionInfo struct {
 	fromId string
 	toId   string
@@ -34,14 +49,14 @@ type TransactionInfo struct {
 }
 
 type TransactionSet struct {
-	id           string
-	transactions []TransactionInfo
-	nodes        map[int]bool
+	id        string
+	commands  []Command
+	liveNodes []string // e.g., ["n1", "n2", "n3"]
 }
 
 var (
-	primaryNode string
-	primaryMu   sync.RWMutex
+	shardLeaders   map[int]string
+	shardLeadersMu sync.RWMutex
 
 	connMu      sync.Mutex
 	nodeConns   map[string]*grpc.ClientConn
@@ -51,39 +66,134 @@ var (
 	listenerAddress string
 
 	timestampCounter int64
+	nodesPerCluster  int // Number of nodes per cluster
+	numShards        int // Number of shards
 )
 
-func setPrimaryNode(node string) {
-	primaryMu.Lock()
-	defer primaryMu.Unlock()
-	primaryNode = node
+func initShardLeaders() {
+	shardLeaders = make(map[int]string)
+	for shard := 1; shard <= numShards; shard++ {
+		basePort := 50100 + (shard-1)*100
+		shardLeaders[shard] = fmt.Sprintf("localhost:%d", basePort+1)
+	}
 }
 
-func getPrimaryNode() string {
-	primaryMu.RLock()
-	defer primaryMu.RUnlock()
-	return primaryNode
+func getShardID(clientID string) int {
+	id, err := strconv.Atoi(clientID)
+	if err != nil {
+		return 1
+	}
+	// Distribute clients across shards using ceiling division
+	// Assuming clients are numbered 1-9000
+	totalClients := 9000
+	// Calculate ceiling: (totalClients + numShards - 1) / numShards
+	clientsPerShard := (totalClients + numShards - 1) / numShards
+	if clientsPerShard == 0 {
+		clientsPerShard = 1
+	}
+
+	// Calculate which shard this client belongs to
+	shard := (id-1)/clientsPerShard + 1
+
+	// Ensure shard is within valid range
+	if shard > numShards {
+		shard = numShards
+	}
+	if shard < 1 {
+		shard = 1
+	}
+	return shard
 }
 
-func updatePrimaryFromReply(reply *proto.ClientReply, nodes []string) {
-	if reply == nil {
+func getLeaderForClient(clientID string) string {
+	shardID := getShardID(clientID)
+	shardLeadersMu.RLock()
+	defer shardLeadersMu.RUnlock()
+	if leader, ok := shardLeaders[shardID]; ok {
+		return leader
+	}
+	return "localhost:50101"
+}
+
+func updateShardLeaderFromReply(reply *proto.ClientReply) {
+	if reply == nil || reply.BallotNumber == nil {
 		return
 	}
-	ballot := reply.GetBallotNumber()
-	if ballot == nil {
-		return
-	}
-	processID := ballot.GetProcessId()
+
+	processID := reply.BallotNumber.ProcessId
 	if processID == 0 {
 		return
 	}
+
 	leaderAddr := fmt.Sprintf("localhost:%d", processID)
-	for _, node := range nodes {
-		if node == leaderAddr {
-			setPrimaryNode(leaderAddr)
-			return
+
+	// Determine shard based on port ranges
+	// Each shard uses ports: 50100+shard*100+1 to 50100+shard*100+nodesPerCluster
+	var shardID int
+	shardID = 0
+	for shard := 1; shard <= numShards; shard++ {
+		basePort := int64(50100 + (shard-1)*100)
+		minPort := basePort + 1
+		maxPort := basePort + int64(nodesPerCluster)
+		if processID >= minPort && processID <= maxPort {
+			shardID = shard
+			break
 		}
 	}
+	if shardID == 0 {
+		return
+	}
+
+	shardLeadersMu.Lock()
+	defer shardLeadersMu.Unlock()
+
+	if shardLeaders[shardID] != leaderAddr {
+		log.Printf("Updating Leader for Shard %d: %s -> %s", shardID, shardLeaders[shardID], leaderAddr)
+		shardLeaders[shardID] = leaderAddr
+	}
+}
+
+func getAllNodes() []string {
+	var nodes []string
+	for shard := 1; shard <= numShards; shard++ {
+		basePort := 50100 + (shard-1)*100
+		for i := 1; i <= nodesPerCluster; i++ {
+			nodes = append(nodes, fmt.Sprintf("localhost:%d", basePort+i))
+		}
+	}
+	return nodes
+}
+
+func getNodes(cluster int) []string {
+	var nodes []string
+	basePort := 50000 + cluster*100
+	for i := 1; i <= nodesPerCluster; i++ {
+		nodes = append(nodes, fmt.Sprintf("localhost:%d", basePort+i))
+	}
+	return nodes
+}
+
+func getNodeAddress(nodeName string) string {
+	nodeNumStr := strings.TrimPrefix(nodeName, "n")
+	nodeNum, err := strconv.Atoi(nodeNumStr)
+	if err != nil {
+		return ""
+	}
+
+	// Calculate which cluster and position within cluster
+	// Node numbering: n1, n2, ..., n(nodesPerCluster) = Shard 1
+	// n(nodesPerCluster+1), ..., n(2*nodesPerCluster) = Shard 2
+	// etc.
+	shard := (nodeNum - 1) / nodesPerCluster
+	positionInCluster := ((nodeNum - 1) % nodesPerCluster) + 1
+
+	if shard < 0 || shard >= numShards {
+		return ""
+	}
+
+	basePort := 50000 + (shard+1)*100
+	port := basePort + positionInCluster
+	return fmt.Sprintf("localhost:%d", port)
 }
 
 func getPaxosClientForNode(node string) (proto.PaxosClient, error) {
@@ -142,53 +252,67 @@ func readCSV(file *os.File) ([][]string, error) {
 	return records, nil
 }
 
-func parseTransactionString(txString string) (TransactionInfo, error) {
-	reRead := regexp.MustCompile(`\(([^,)]+)\)`)
-	readMatch := reRead.FindStringSubmatch(txString)
+func parseCommand(cmdString string) (Command, error) {
+	cmdString = strings.TrimSpace(cmdString)
 
-	if len(readMatch) == 2 && !strings.Contains(txString, ",") {
-		return TransactionInfo{
-			fromId: strings.TrimSpace(readMatch[1]),
-			opType: proto.OpType_READ,
+	// Check for Fail: F(ni)
+	if strings.HasPrefix(cmdString, "F(") && strings.HasSuffix(cmdString, ")") {
+		node := strings.TrimSuffix(strings.TrimPrefix(cmdString, "F("), ")")
+		return Command{Type: CmdFailNode, NodeID: strings.TrimSpace(node)}, nil
+	}
+
+	// Check for Recover: R(ni)
+	if strings.HasPrefix(cmdString, "R(") && strings.HasSuffix(cmdString, ")") {
+		node := strings.TrimSuffix(strings.TrimPrefix(cmdString, "R("), ")")
+		return Command{Type: CmdRecoverNode, NodeID: strings.TrimSpace(node)}, nil
+	}
+
+	// Transaction parsing
+	// Remove parentheses
+	inner := strings.Trim(cmdString, "()")
+	parts := strings.Split(inner, ",")
+
+	if len(parts) == 1 {
+		// Read: (Sender)
+		return Command{
+			Type: CmdTransaction,
+			TxInfo: TransactionInfo{
+				fromId: strings.TrimSpace(parts[0]),
+				opType: proto.OpType_READ,
+			},
+		}, nil
+	} else if len(parts) == 3 {
+		// Transfer: (Sender, Receiver, Amount)
+		amt, err := strconv.Atoi(strings.TrimSpace(parts[2]))
+		if err != nil {
+			return Command{}, fmt.Errorf("invalid amount: %v", err)
+		}
+		return Command{
+			Type: CmdTransaction,
+			TxInfo: TransactionInfo{
+				fromId: strings.TrimSpace(parts[0]),
+				toId:   strings.TrimSpace(parts[1]),
+				amount: int64(amt),
+				opType: proto.OpType_TRANSFER,
+			},
 		}, nil
 	}
 
-	transactions := TransactionInfo{}
-
-	if strings.Contains(txString, "LF") {
-		return TransactionInfo{
-			fromId: "LF",
-			toId:   "LF",
-			amount: 0,
-			opType: proto.OpType_TRANSFER,
-		}, nil
-	}
-	re := regexp.MustCompile(`\(([^,]+),([^,]+),([^)]+)\)`)
-	matches := re.FindStringSubmatch(txString)
-	if len(matches) != 4 {
-		return TransactionInfo{}, fmt.Errorf("invalid transaction string: %s", txString)
-	}
-	transactions.fromId = strings.TrimSpace(matches[1])
-	transactions.toId = strings.TrimSpace(matches[2])
-	transactions.opType = proto.OpType_TRANSFER
-	amountStr := strings.TrimSpace(matches[3])
-
-	amount, err := strconv.Atoi(amountStr)
-	if err != nil {
-		return TransactionInfo{}, fmt.Errorf("invalid amount in transaction string: %s", txString)
-	}
-	transactions.amount = int64(amount)
-	return transactions, nil
+	return Command{}, fmt.Errorf("unknown command format: %s", cmdString)
 }
 
-func parseNodesString(nodesString string) map[int]bool {
-	nodes := make(map[int]bool)
-	for i := 1; i < 6; i++ {
-		nodename := fmt.Sprintf("n%d", i)
-		if strings.Contains(nodesString, nodename) {
-			nodes[i] = true
-		} else {
-			nodes[i] = false
+func parseLiveNodes(nodeStr string) []string {
+	nodeStr = strings.TrimSpace(nodeStr)
+	nodeStr = strings.Trim(nodeStr, "[]")
+	if nodeStr == "" {
+		return nil
+	}
+	parts := strings.Split(nodeStr, ",")
+	var nodes []string
+	for _, p := range parts {
+		trimmed := strings.TrimSpace(p)
+		if trimmed != "" {
+			nodes = append(nodes, trimmed)
 		}
 	}
 	return nodes
@@ -197,38 +321,69 @@ func parseNodesString(nodesString string) map[int]bool {
 func preProcess(records [][]string) ([]TransactionSet, error) {
 	transactionSets := []TransactionSet{}
 	currentSet := "0"
+	var currentLiveNodes []string
 
 	for i, record := range records {
 		if i == 0 {
-			continue
+			continue // Skip header
 		}
 
-		if len(record) < 3 {
+		if len(record) < 2 {
 			log.Println("Skipping malformed row ", i+1, "record", record)
 			continue
 		}
 
 		setIdstring := strings.TrimSpace(record[0])
-		txString := strings.TrimSpace(record[1])
-		nodesString := strings.TrimSpace(record[2])
+		cmdString := strings.TrimSpace(record[1])
+		var nodesString string
+		if len(record) >= 3 {
+			nodesString = strings.TrimSpace(record[2])
+		}
 
-		if setIdstring != currentSet && setIdstring != "" {
-			transactionSets = append(transactionSets, TransactionSet{})
-			transactionSets[len(transactionSets)-1].id = setIdstring
-			transactionSets[len(transactionSets)-1].nodes = parseNodesString(nodesString)
+		// If we have a new set number, start a new set
+		if setIdstring != "" && setIdstring != currentSet {
+			// Save live nodes from previous set if any
+			if currentSet != "0" && len(currentLiveNodes) > 0 {
+				lastIdx := len(transactionSets) - 1
+				if lastIdx >= 0 {
+					transactionSets[lastIdx].liveNodes = currentLiveNodes
+				}
+			}
+
+			transactionSets = append(transactionSets, TransactionSet{
+				id:        setIdstring,
+				commands:  []Command{},
+				liveNodes: []string{},
+			})
 			currentSet = setIdstring
+			currentLiveNodes = []string{}
 		}
 
-		tx, err := parseTransactionString(txString)
-		if err != nil {
-			log.Fatalln("Failed to parse transaction string", "error", err)
-			continue
+		// Parse live nodes if provided
+		if nodesString != "" {
+			currentLiveNodes = parseLiveNodes(nodesString)
 		}
 
-		lastSet := len(transactionSets) - 1
-		transactionSets[lastSet].transactions = append(transactionSets[lastSet].transactions, tx)
+		// Parse command
+		if cmdString != "" {
+			cmd, err := parseCommand(cmdString)
+			if err != nil {
+				log.Printf("Failed to parse command '%s' at row %d: %v", cmdString, i+1, err)
+				continue
+			}
+
+			lastSet := len(transactionSets) - 1
+			if lastSet >= 0 {
+				transactionSets[lastSet].commands = append(transactionSets[lastSet].commands, cmd)
+			}
+		}
 	}
-	//log.Println("Transaction sets", transactionSets)
+
+	// Set live nodes for the last set
+	if len(transactionSets) > 0 && len(currentLiveNodes) > 0 {
+		transactionSets[len(transactionSets)-1].liveNodes = currentLiveNodes
+	}
+
 	return transactionSets, nil
 }
 
@@ -262,43 +417,61 @@ func (c *Client) SubmitTransaction(ctx context.Context, paxosClient proto.PaxosC
 	}
 }
 
-func fireTransactionsInParallel(transactions TransactionSet, clients map[string]*Client, nodes []string) {
-	//log.Println("Starting to fire transactions for set", transactions.id)
+func fireTransactionsInParallel(transactionSet TransactionSet, clients map[string]*Client) {
+	// Extract transactions from commands
+	var transactions []TransactionInfo
+	for _, cmd := range transactionSet.commands {
+		if cmd.Type == CmdTransaction {
+			transactions = append(transactions, cmd.TxInfo)
+		}
+	}
 
-	for _, tx := range transactions.transactions {
-		go func(tx TransactionInfo) {
+	if len(transactions) == 0 {
+		return
+	}
+
+	//log.Println("Starting to fire transactions for set", transactionSet.id)
+
+	// wait group
+	var wg sync.WaitGroup
+
+	for _, tx := range transactions {
+		wg.Go(func() {
 			client := clients[tx.fromId]
 			timestamp := atomic.AddInt64(&timestampCounter, 1)
 			success := false
+			leaderAddr := getLeaderForClient(tx.fromId)
+			shardId := getShardID(tx.fromId)
 			for !success {
-				success = trySendTransaction(client, tx, timestamp, nodes)
+				success = trySendTransaction(client, tx, timestamp, shardId, leaderAddr)
 			}
-		}(tx)
+		})
 	}
-	//log.Println("Finished executing", len(transactions.transactions), "transactions in set", transactions.id)
+	wg.Wait()
+	//log.Println("Finished executing", len(transactions), "transactions in set", transactionSet.id)
 }
 
-func trySendTransaction(client *Client, tx TransactionInfo, timestamp int64, nodes []string) bool {
-	primary := getPrimaryNode()
+func trySendTransaction(client *Client, tx TransactionInfo, timestamp int64, shardId int, leaderAddr string) bool {
 	attempted := make(map[string]bool)
+	nodes := getNodes(shardId)
 
-	if sendTransactionToNode(client, tx, timestamp, primary, nodes) {
+	if sendTransactionToNode(client, tx, timestamp, leaderAddr) {
 		return true
 	}
-	attempted[primary] = true
+	attempted[leaderAddr] = true
 
 	for _, node := range nodes {
 		if attempted[node] {
 			continue
 		}
-		if sendTransactionToNode(client, tx, timestamp, node, nodes) {
+		if sendTransactionToNode(client, tx, timestamp, node) {
 			return true
 		}
 	}
 	return false
 }
 
-func sendTransactionToNode(client *Client, tx TransactionInfo, timestamp int64, nodeAddr string, nodes []string) bool {
+func sendTransactionToNode(client *Client, tx TransactionInfo, timestamp int64, nodeAddr string) bool {
 	paxosClient, err := getPaxosClientForNode(nodeAddr)
 	if err != nil {
 		return false
@@ -312,39 +485,123 @@ func sendTransactionToNode(client *Client, tx TransactionInfo, timestamp int64, 
 		return false
 	}
 
-	updatePrimaryFromReply(reply, nodes)
+	updateShardLeaderFromReply(reply)
 	return reply.GetResult()
 }
 
-func configureNodes(nodes map[int]bool) {
-	for i := 1; i < 6; i++ {
-		conn, err := utils.Connect(fmt.Sprintf("localhost:5005%d", i))
+func executeFailNode(nodeName string) {
+	nodeAddr := getNodeAddress(nodeName)
+	if nodeAddr == "" {
+		log.Printf("Invalid node name: %s", nodeName)
+		return
+	}
+
+	conn, err := utils.Connect(nodeAddr)
+	if err != nil {
+		log.Printf("Could not connect to node %s (%s): %v", nodeName, nodeAddr, err)
+		return
+	}
+	defer conn.Close()
+
+	paxosClient := proto.NewPaxosClient(conn)
+	ctx := context.Background()
+
+	// Try to kill leader first, if it fails, try regular kill
+	_, err = paxosClient.KillLeader(ctx, &proto.KillLeaderRequest{})
+	if err != nil {
+		// If not leader, try regular kill
+		_, err = paxosClient.KillRessurrect(ctx, &proto.KillRessurrectRequest{
+			Alive: false,
+		})
 		if err != nil {
-			//log.Println("Could not connect to node", i, "error", err)
+			log.Printf("Could not kill node %s (%s): %v", nodeName, nodeAddr, err)
+			return
+		}
+	}
+	log.Printf("Killed node %s (%s)", nodeName, nodeAddr)
+}
+
+func executeRecoverNode(nodeName string) {
+	nodeAddr := getNodeAddress(nodeName)
+	if nodeAddr == "" {
+		log.Printf("Invalid node name: %s", nodeName)
+		return
+	}
+
+	conn, err := utils.Connect(nodeAddr)
+	if err != nil {
+		log.Printf("Could not connect to node %s (%s): %v", nodeName, nodeAddr, err)
+		return
+	}
+	defer conn.Close()
+
+	paxosClient := proto.NewPaxosClient(conn)
+	ctx := context.Background()
+	_, err = paxosClient.KillRessurrect(ctx, &proto.KillRessurrectRequest{
+		Alive: true,
+	})
+	if err != nil {
+		log.Printf("Could not recover node %s (%s): %v", nodeName, nodeAddr, err)
+		return
+	}
+	log.Printf("Recovered node %s (%s)", nodeName, nodeAddr)
+}
+
+func configureLiveNodes(liveNodes []string) {
+	// Create a map of live nodes for quick lookup
+	liveNodeMap := make(map[string]bool)
+	for _, nodeName := range liveNodes {
+		liveNodeMap[nodeName] = true
+	}
+
+	// Get all possible nodes (n1 through n(3*nodesPerCluster))
+	totalNodes := 3 * nodesPerCluster
+	var allNodes []string
+	for i := 1; i <= totalNodes; i++ {
+		allNodes = append(allNodes, fmt.Sprintf("n%d", i))
+	}
+
+	// Configure each node
+	for _, nodeName := range allNodes {
+		nodeAddr := getNodeAddress(nodeName)
+		if nodeAddr == "" {
 			continue
 		}
-		defer conn.Close()
+
+		conn, err := utils.Connect(nodeAddr)
+		if err != nil {
+			// Node might be down, skip
+			continue
+		}
+
 		paxosClient := proto.NewPaxosClient(conn)
 		ctx := context.Background()
-		if nodes[i] {
-			//log.Printf("Resurrecting node n%d\n", i)
-			_, err := paxosClient.KillRessurrect(ctx, &proto.KillRessurrectRequest{
+
+		if liveNodeMap[nodeName] {
+			// Node should be alive
+			_, err = paxosClient.KillRessurrect(ctx, &proto.KillRessurrectRequest{
 				Alive: true,
 			})
-			if err != nil {
-				log.Println("Could not resurrect node", i, "error", err)
-				continue
+			if err == nil {
+				log.Printf("Configured node %s (%s) as alive", nodeName, nodeAddr)
 			}
 		} else {
-			//log.Printf("Killing node n%d\n", i)
-			_, err := paxosClient.KillRessurrect(ctx, &proto.KillRessurrectRequest{
-				Alive: false,
-			})
+			// Node should be dead
+			// Try kill leader first
+			_, err = paxosClient.KillLeader(ctx, &proto.KillLeaderRequest{})
 			if err != nil {
-				log.Println("Could not kill node", i, "error", err)
-				continue
+				// Not leader, try regular kill
+				_, err = paxosClient.KillRessurrect(ctx, &proto.KillRessurrectRequest{
+					Alive: false,
+				})
+				if err == nil {
+					log.Printf("Configured node %s (%s) as dead", nodeName, nodeAddr)
+				}
+			} else {
+				log.Printf("Killed leader node %s (%s)", nodeName, nodeAddr)
 			}
 		}
+		conn.Close()
 	}
 }
 
@@ -357,7 +614,7 @@ func examineNodes(nodes []string) {
 		fmt.Println("3. PrintState")
 		fmt.Println("4. PrintView")
 		fmt.Println("5. Exit")
-		fmt.Println("6. Kill Leader")
+		fmt.Println("6. Kill Node")
 		fmt.Println("7. Resurrect Node")
 		fmt.Print("> ")
 
@@ -380,17 +637,44 @@ func examineNodes(nodes []string) {
 		case "5":
 			return
 		case "6":
-			utils.CallKillLeader(nodes)
-		case "7":
-			fmt.Print("Enter node number to resurrect (1-5): ")
+			maxNode := numShards * nodesPerCluster
+			fmt.Printf("Enter node number to kill (1-%d): ", maxNode)
 			nodeInput, _ := reader.ReadString('\n')
 			nodeInput = strings.TrimSpace(nodeInput)
 			nodeNum, err := strconv.Atoi(nodeInput)
-			if err != nil || nodeNum < 1 || nodeNum > 5 {
-				fmt.Println("Invalid node number")
+			if err != nil || nodeNum < 1 || nodeNum > maxNode {
+				fmt.Printf("Invalid node number (must be 1-%d)", maxNode)
 				continue
 			}
-			conn, err := utils.Connect(fmt.Sprintf("localhost:5005%d", nodeNum))
+			nodeName := fmt.Sprintf("n%d", nodeNum)
+			nodeAddr := getNodeAddress(nodeName)
+			conn, err := utils.Connect(nodeAddr)
+			if err != nil {
+				continue
+			}
+			defer conn.Close()
+			paxosClient := proto.NewPaxosClient(conn)
+			ctx := context.Background()
+			_, err = paxosClient.KillRessurrect(ctx, &proto.KillRessurrectRequest{
+				Alive: false,
+			})
+			if err != nil {
+				log.Println("Could not kill node", nodeNum, "error", err)
+				continue
+			}
+		case "7":
+			maxNode := numShards * nodesPerCluster
+			fmt.Printf("Enter node number to resurrect (1-%d): ", maxNode)
+			nodeInput, _ := reader.ReadString('\n')
+			nodeInput = strings.TrimSpace(nodeInput)
+			nodeNum, err := strconv.Atoi(nodeInput)
+			if err != nil || nodeNum < 1 || nodeNum > maxNode {
+				fmt.Printf("Invalid node number (must be 1-%d)", maxNode)
+				continue
+			}
+			nodeName := fmt.Sprintf("n%d", nodeNum)
+			nodeAddr := getNodeAddress(nodeName)
+			conn, err := utils.Connect(nodeAddr)
 			if err != nil {
 				//log.Println("Could not connect to node", i, "error", err)
 				continue
@@ -406,42 +690,80 @@ func examineNodes(nodes []string) {
 				continue
 			}
 		default:
-			fmt.Println("Invalid command")
+			if err := CheckDBStateConsistency("logs", nodesPerCluster, numShards); err != nil {
+				log.Printf("Error checking DB state consistency: %v", err)
+				continue
+			}
+			fmt.Println("DB state consistency checked successfully")
 		}
 	}
 }
 
-func segmentAndRunTransactions(transactions TransactionSet, clients map[string]*Client, nodes []string) {
-	var batchTransactions []TransactionInfo
+func executeCommands(transactionSet TransactionSet, clients map[string]*Client) {
+	var batchTransactions []Command
 
-	for _, tx := range transactions.transactions {
-		if tx.fromId == "LF" && tx.toId == "LF" && tx.amount == 0 {
-			//log.Printf("Segmenting transactions at index %d\n", i)
-			fireTransactionsInParallel(TransactionSet{
-				id:           transactions.id,
-				transactions: batchTransactions,
-				nodes:        transactions.nodes,
-			}, clients, nodes)
-			batchTransactions = []TransactionInfo{}
-			utils.CallKillLeader(nodes)
-			continue
+	for _, cmd := range transactionSet.commands {
+		switch cmd.Type {
+		case CmdFailNode:
+			// Execute any pending transactions before failing node
+			if len(batchTransactions) > 0 {
+				fireTransactionsInParallel(TransactionSet{
+					id:       transactionSet.id,
+					commands: batchTransactions,
+				}, clients)
+				batchTransactions = []Command{}
+			}
+			executeFailNode(cmd.NodeID)
+			// Small delay to allow node to process the kill
+			time.Sleep(100 * time.Millisecond)
+
+		case CmdRecoverNode:
+			// Execute any pending transactions before recovering node
+			if len(batchTransactions) > 0 {
+				fireTransactionsInParallel(TransactionSet{
+					id:       transactionSet.id,
+					commands: batchTransactions,
+				}, clients)
+				batchTransactions = []Command{}
+			}
+			executeRecoverNode(cmd.NodeID)
+			// Small delay to allow node to process the recovery
+			time.Sleep(100 * time.Millisecond)
+
+		case CmdTransaction:
+			batchTransactions = append(batchTransactions, cmd)
 		}
-		batchTransactions = append(batchTransactions, tx)
 	}
+
+	// Execute any remaining transactions
 	if len(batchTransactions) > 0 {
-		// log.Printf("Firing remaining %d transactions\n", len(batchTransactions))
 		fireTransactionsInParallel(TransactionSet{
-			id:           transactions.id,
-			transactions: batchTransactions,
-			nodes:        transactions.nodes,
-		}, clients, nodes)
+			id:       transactionSet.id,
+			commands: batchTransactions,
+		}, clients)
 	}
 }
 
 func main() {
 	csvPath := flag.String("csv", "transactions.csv", "Path to the CSV file containing transactions")
 	listenerPort := flag.Int("listen", 50056, "Port for the client listener")
+	nodesPerClusterFlag := flag.Int("nodes", 3, "Number of nodes per cluster")
+	numShardsFlag := flag.Int("shards", 3, "Number of shards")
 	flag.Parse()
+
+	// Set global variables
+	nodesPerCluster = *nodesPerClusterFlag
+	numShards = *numShardsFlag
+	if nodesPerCluster < 1 {
+		log.Fatalf("Number of nodes per cluster must be at least 1, got %d", nodesPerCluster)
+	}
+	if numShards < 1 {
+		log.Fatalf("Number of shards must be at least 1, got %d", numShards)
+	}
+
+	log.Printf("Using %d shards with %d nodes per cluster (total: %d nodes)", numShards, nodesPerCluster, numShards*nodesPerCluster)
+
+	initShardLeaders()
 
 	listenerAddress = fmt.Sprintf("localhost:%d", *listenerPort)
 	listener = NewResponseListener()
@@ -459,13 +781,15 @@ func main() {
 	}()
 
 	clients := make(map[string]*Client)
-	for i := 0; i < 10; i++ {
-		clientId := string(rune('A' + i))
+	// Initialize 9000 Clients
+	for i := 1; i <= 9000; i++ {
+		clientId := strconv.Itoa(i)
 		clients[clientId] = &Client{
 			id:      clientId,
 			timeout: 500 * time.Millisecond,
 		}
 	}
+
 	file, err := os.Open(*csvPath)
 	if err != nil {
 		log.Fatalln("Failed to open CSV file", "error", err)
@@ -487,21 +811,22 @@ func main() {
 	}
 
 	scanner := bufio.NewScanner(os.Stdin)
-	var nodes []string = []string{"localhost:50051", "localhost:50052", "localhost:50053", "localhost:50054", "localhost:50055"}
+	nodes := getAllNodes()
 	nodeConns = make(map[string]*grpc.ClientConn)
 	nodeClients = make(map[string]proto.PaxosClient)
 	defer closeAllConnections()
-	if len(nodes) > 0 {
-		setPrimaryNode(nodes[0])
-	}
 
-	for set, transactions := range transactionSets {
-		fmt.Printf("Press 'y' to process Set %d, or 'n' to exit: ", set+1)
+	for _, transactionSet := range transactionSets {
+		fmt.Printf("Press 'y' to process Set %s, or 'n' to exit: ", transactionSet.id)
 		scanner.Scan()
 		input := scanner.Text()
 		if strings.ToLower(input) == "y" {
-			configureNodes(transactions.nodes)
-			segmentAndRunTransactions(transactions, clients, nodes)
+			// Configure live nodes first
+			if len(transactionSet.liveNodes) > 0 {
+				configureLiveNodes(transactionSet.liveNodes)
+			}
+			// Execute all commands in the set
+			executeCommands(transactionSet, clients)
 			examineNodes(nodes)
 		} else {
 			log.Println("Exiting...")
