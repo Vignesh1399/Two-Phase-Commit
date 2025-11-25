@@ -90,6 +90,7 @@ type PaxosServer struct {
 	RedisClient    *redis.Client
 	Mu             sync.RWMutex
 	ReplyClientsMu sync.RWMutex
+	ExecMu         sync.RWMutex
 
 	NodeId        string
 	Port          int64
@@ -101,6 +102,7 @@ type PaxosServer struct {
 	Peers               []string
 	LastPrepareReceived time.Time
 	Connections         map[string]pb.PaxosClient
+	ClusterConnections  map[string]pb.PaxosClient
 
 	AllAcceptedEntries         map[int64]*pb.AcceptLogEntry
 	HighAcceptedSequenceNumber int64
@@ -115,4 +117,7 @@ type PaxosServer struct {
 	NewViewAcks        map[int64][]*pb.Accepted
 	LastReplyTimestamp map[string]int64
 	ReplyClients       map[string]pb.ClientListenerClient
+
+	NodesPerCluster int // Number of nodes per cluster
+	NumShards       int // Number of shards
 }

@@ -4,22 +4,49 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
 	pb "paxos/proto"
+	"strconv"
 
 	"github.com/redis/go-redis/v9"
 )
 
 func (s *PaxosServer) PrintDB(ctx context.Context, request *pb.PrintDBRequest) (*pb.PrintDBResponse, error) {
-	s.Mu.RLock()
-	defer s.Mu.RUnlock()
+	// to do: grab a different lock for this function
 	var dbState string
 
-	for char := 'A'; char <= 'J'; char++ {
-		clientKey := string(char)
-		balanceStr, err := s.RedisClient.Get(context.Background(), clientKey).Result()
+	var startId, endId int
+	shardId := s.GetNodeShardID(int(s.Port))
+
+	if shardId == 0 || shardId > s.NumShards {
+		return &pb.PrintDBResponse{DbState: "Unknown Shard"}, nil
+	}
+
+	// Distribute clients across shards using ceiling division
+	// Assuming clients are numbered 1-9000
+	totalClients := 9000
+	// Calculate ceiling: (totalClients + numShards - 1) / numShards
+	clientsPerShard := (totalClients + s.NumShards - 1) / s.NumShards
+	if clientsPerShard == 0 {
+		clientsPerShard = 1
+	}
+
+	startId = (shardId-1)*clientsPerShard + 1
+	endId = shardId * clientsPerShard
+
+	// Last shard gets any remainder (clients beyond the evenly divided portion)
+	if shardId == s.NumShards {
+		endId = totalClients
+	} else if endId > totalClients {
+		endId = totalClients
+	}
+
+	for i := startId; i <= endId; i++ {
+		clientKey := strconv.Itoa(i)
+		balanceStr, err := s.RedisClient.Get(ctx, clientKey).Result()
 
 		if err == redis.Nil {
-			dbState += fmt.Sprintf("Client '%s': Balance = 10 (default)\n", clientKey)
+			dbState += fmt.Sprintf("Client '%s': Balance = 10\n", clientKey)
 			continue
 		}
 		if err != nil {
@@ -28,7 +55,14 @@ func (s *PaxosServer) PrintDB(ctx context.Context, request *pb.PrintDBRequest) (
 		}
 		dbState += fmt.Sprintf("Client '%s': Balance = %s\n", clientKey, balanceStr)
 	}
-	return &pb.PrintDBResponse{DbState: dbState}, nil
+
+	filename := fmt.Sprintf("logs/db_state_%d.txt", s.Port)
+	err := os.WriteFile(filename, []byte(dbState), 0644)
+	if err != nil {
+		log.Printf("Error writing DB state to file: %v", err)
+	}
+
+	return &pb.PrintDBResponse{DbState: filename}, nil
 }
 
 func (s *PaxosServer) PrintLog(ctx context.Context, request *pb.PrintLogRequest) (*pb.PrintLogResponse, error) {

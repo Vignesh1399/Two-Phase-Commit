@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"sync"
 
 	pb "paxos/proto"
 
@@ -103,22 +104,25 @@ func CallPrintView(nodes []string) {
 }
 
 func CallPrintDB(nodes []string) {
-	for _, node := range nodes {
-		conn, err := Connect(node)
-		if err != nil {
-			//log.Printf("Failed to connect to node %s: %v", node, err)
-			continue
-		}
-		defer conn.Close()
 
-		client := pb.NewPaxosClient(conn)
-		resp, err := client.PrintDB(context.Background(), &pb.PrintDBRequest{})
-		if err != nil {
-			//log.Printf("Error calling PrintDB on node %s: %v", node, err)
-			continue
-		}
-		log.Printf("DB from node (%s):\n%s", node, resp.GetDbState())
+	var wg sync.WaitGroup
+	for _, node := range nodes {
+		wg.Go(func() {
+			conn, err := Connect(node)
+			if err != nil {
+				//log.Printf("Failed to connect to node %s: %v", node, err)
+				return
+			}
+			defer conn.Close()
+			client := pb.NewPaxosClient(conn)
+			resp, err := client.PrintDB(context.Background(), &pb.PrintDBRequest{})
+			if err != nil {
+				return
+			}
+			log.Printf("DB from node (%s):\n%s", node, resp.GetDbState())
+		})
 	}
+	wg.Wait()
 }
 
 func CallKillLeader(nodes []string) {
