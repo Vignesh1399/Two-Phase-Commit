@@ -103,7 +103,7 @@ func main() {
 		NewViewLog:                 make([]string, 0),
 		RequestState:               make(map[int64]core.RequestState),
 		LastExecSeq:                0,
-		Pending:                    make(map[int64]*pb.ClientRequest),
+		Pending:                    make(map[int64]*pb.AcceptLogEntry),
 		ExecWaiters:                make(map[int64]chan core.ExecutionResult),
 		PreparePromises:            make(map[int64][]*pb.Promise),
 		AcceptVotes:                make(map[int64]map[string]bool),
