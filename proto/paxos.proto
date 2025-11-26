@@ -128,6 +128,14 @@ message PrintStatusResponse {
   string status = 1;
 }
 
+message PrintBalanceRequest {
+  string client_id = 1;
+}
+
+message PrintBalanceResponse {
+  string balance = 1;
+}
+
 message KillLeaderRequest {}
 
 message KillLeaderResponse {}
@@ -189,13 +197,14 @@ service Paxos {
 
   rpc NewView(NewViewRequest) returns (google.protobuf.Empty) {}
   
-  rpc HeartBeat(HeartBeatRequest) returns (HeartBeatResponse) {}
+  rpc HeartBeat(HeartBeatRequest) returns (google.protobuf.Empty) {}
   
   rpc KillRessurrect(KillRessurrectRequest) returns (google.protobuf.Empty) {}
   rpc PrintDB(PrintDBRequest) returns (PrintDBResponse) {}
   rpc PrintLog(PrintLogRequest) returns (PrintLogResponse) {}
   rpc PrintStatus(PrintStatusRequest) returns (PrintStatusResponse) {}
   rpc PrintView(PrintLogRequest) returns (PrintLogResponse) {}
+  rpc PrintBalance(PrintBalanceRequest) returns (PrintBalanceResponse) {}
   rpc KillLeader(KillLeaderRequest) returns (KillLeaderResponse) {}
   
   // 2PC RPCs for cross-shard transactions
