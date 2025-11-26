@@ -7,18 +7,19 @@ import (
 	"os"
 	pb "paxos/proto"
 	"strconv"
+	"sync"
 
 	"github.com/redis/go-redis/v9"
 )
 
 func (s *PaxosServer) PrintDB(ctx context.Context, request *pb.PrintDBRequest) (*pb.PrintDBResponse, error) {
-	// to do: grab a different lock for this function
-	var dbState string
-
-	var startId, endId int
+	// Hold lock only briefly to read server configuration
+	s.Mu.RLock()
 	shardId := s.GetNodeShardID(int(s.Port))
+	numShards := s.NumShards
+	redisClient := s.RedisClient
 
-	if shardId == 0 || shardId > s.NumShards {
+	if shardId == 0 || shardId > numShards {
 		return &pb.PrintDBResponse{DbState: "Unknown Shard"}, nil
 	}
 
@@ -26,34 +27,70 @@ func (s *PaxosServer) PrintDB(ctx context.Context, request *pb.PrintDBRequest) (
 	// Assuming clients are numbered 1-9000
 	totalClients := 9000
 	// Calculate ceiling: (totalClients + numShards - 1) / numShards
-	clientsPerShard := (totalClients + s.NumShards - 1) / s.NumShards
+	clientsPerShard := (totalClients + numShards - 1) / numShards
 	if clientsPerShard == 0 {
 		clientsPerShard = 1
 	}
 
-	startId = (shardId-1)*clientsPerShard + 1
-	endId = shardId * clientsPerShard
+	startId := (shardId-1)*clientsPerShard + 1
+	endId := shardId * clientsPerShard
 
 	// Last shard gets any remainder (clients beyond the evenly divided portion)
-	if shardId == s.NumShards {
+	if shardId == numShards {
 		endId = totalClients
 	} else if endId > totalClients {
 		endId = totalClients
 	}
 
-	for i := startId; i <= endId; i++ {
-		clientKey := strconv.Itoa(i)
-		balanceStr, err := s.RedisClient.Get(ctx, clientKey).Result()
+	// Use a map to store results with client ID as key
+	type clientBalance struct {
+		id      int
+		balance string
+	}
+	resultChan := make(chan clientBalance, endId-startId+1)
+	var wg sync.WaitGroup
 
-		if err == redis.Nil {
-			dbState += fmt.Sprintf("Client '%s': Balance = 10\n", clientKey)
-			continue
+	// Spawn goroutines for each client ID
+	for i := startId; i <= endId; i++ {
+		wg.Add(1)
+		go func(clientId int) {
+			defer wg.Done()
+			clientKey := strconv.Itoa(clientId)
+			balanceStr, err := redisClient.Get(ctx, clientKey).Result()
+
+			if err == redis.Nil {
+				resultChan <- clientBalance{id: clientId, balance: "10"}
+				return
+			}
+			if err != nil {
+				log.Printf("Error getting balance for client '%s': %v", clientKey, err)
+				resultChan <- clientBalance{id: clientId, balance: "ERROR"}
+				return
+			}
+			resultChan <- clientBalance{id: clientId, balance: balanceStr}
+		}(i)
+	}
+
+	// Wait for all goroutines to complete and close the channel
+	go func() {
+		wg.Wait()
+		close(resultChan)
+	}()
+
+	// Collect results from channel
+	results := make(map[int]string)
+	for result := range resultChan {
+		results[result.id] = result.balance
+	}
+
+	// Build dbState string in order
+	s.Mu.RUnlock()
+	var dbState string
+	for i := startId; i <= endId; i++ {
+		if balance, ok := results[i]; ok {
+			clientKey := strconv.Itoa(i)
+			dbState += fmt.Sprintf("Client '%s': Balance = %s\n", clientKey, balance)
 		}
-		if err != nil {
-			log.Printf("Error getting balance for client '%s': %v", clientKey, err)
-			continue
-		}
-		dbState += fmt.Sprintf("Client '%s': Balance = %s\n", clientKey, balanceStr)
 	}
 
 	filename := fmt.Sprintf("logs/db_state_%d.txt", s.Port)
@@ -67,9 +104,10 @@ func (s *PaxosServer) PrintDB(ctx context.Context, request *pb.PrintDBRequest) (
 
 func (s *PaxosServer) PrintLog(ctx context.Context, request *pb.PrintLogRequest) (*pb.PrintLogResponse, error) {
 	s.Mu.RLock()
-	defer s.Mu.RUnlock()
+	log := s.Log
+	s.Mu.RUnlock()
 	var logState string
-	for i, entry := range s.Log {
+	for i, entry := range log {
 		logState += fmt.Sprintf("Log Entry %d: %s\n", i+1, entry)
 	}
 	return &pb.PrintLogResponse{Log: logState}, nil
@@ -100,9 +138,11 @@ func (s *PaxosServer) PrintStatus(ctx context.Context, request *pb.PrintStatusRe
 
 func (s *PaxosServer) PrintView(ctx context.Context, request *pb.PrintLogRequest) (*pb.PrintLogResponse, error) {
 	s.Mu.RLock()
-	defer s.Mu.RUnlock()
+	newViewLog := s.NewViewLog
+	s.Mu.RUnlock()
+
 	var logState string
-	for i, entry := range s.NewViewLog {
+	for i, entry := range newViewLog {
 		logState += fmt.Sprintf("NewView Log Entry %d: %s\n", i+1, entry)
 	}
 	return &pb.PrintLogResponse{Log: logState}, nil
