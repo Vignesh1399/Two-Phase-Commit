@@ -147,3 +147,25 @@ func (s *PaxosServer) PrintView(ctx context.Context, request *pb.PrintLogRequest
 	}
 	return &pb.PrintLogResponse{Log: logState}, nil
 }
+
+func (s *PaxosServer) PrintBalance(ctx context.Context, request *pb.PrintBalanceRequest) (*pb.PrintBalanceResponse, error) {
+	s.Mu.RLock()
+	defer s.Mu.RUnlock()
+	clientID := request.GetClientId()
+	if clientID == "" {
+		return &pb.PrintBalanceResponse{Balance: "ERROR: client_id required"}, nil
+	}
+
+	// Read balance from local Redis
+	balance, err := s.RedisClient.Get(ctx, clientID).Result()
+	if err == redis.Nil {
+		// Client not found, return default balance
+		return &pb.PrintBalanceResponse{Balance: "10"}, nil
+	}
+	if err != nil {
+		log.Printf("Error getting balance for client '%s': %v", clientID, err)
+		return &pb.PrintBalanceResponse{Balance: "ERROR"}, nil
+	}
+
+	return &pb.PrintBalanceResponse{Balance: balance}, nil
+}

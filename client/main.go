@@ -604,6 +604,7 @@ func examineNodes(nodes []string) {
 		fmt.Println("5. Exit")
 		fmt.Println("6. Kill Node")
 		fmt.Println("7. Resurrect Node")
+		fmt.Println("8. PrintBalance")
 		fmt.Print("> ")
 
 		input, _ := reader.ReadString('\n')
@@ -677,6 +678,68 @@ func examineNodes(nodes []string) {
 				log.Println("Could not resurrect node", nodeNum, "error", err)
 				continue
 			}
+		case "8":
+			// PrintBalance
+			fmt.Print("Enter client ID: ")
+			clientInput, _ := reader.ReadString('\n')
+			clientInput = strings.TrimSpace(clientInput)
+			if clientInput == "" {
+				fmt.Println("Client ID cannot be empty")
+				continue
+			}
+
+			// Determine which shard this client belongs to
+			clientID, err := strconv.Atoi(clientInput)
+			if err != nil {
+				fmt.Println("Invalid client ID")
+				continue
+			}
+
+			// Calculate shard for this client
+			totalClients := 9000
+			clientsPerShard := (totalClients + numShards - 1) / numShards
+			if clientsPerShard == 0 {
+				clientsPerShard = 1
+			}
+			shard := (clientID-1)/clientsPerShard + 1
+			if shard > numShards {
+				shard = numShards
+			}
+			if shard < 1 {
+				shard = 1
+			}
+
+			// Get all nodes in that shard
+			basePort := 50100 + (shard-1)*100
+			var balances []string
+
+			// Query each node in the shard
+			for i := 1; i <= nodesPerCluster; i++ {
+				nodeNum := (shard-1)*nodesPerCluster + i
+				nodeAddr := fmt.Sprintf("localhost:%d", basePort+i)
+
+				conn, err := utils.Connect(nodeAddr)
+				if err != nil {
+					balances = append(balances, fmt.Sprintf("n%d: ERROR", nodeNum))
+					continue
+				}
+
+				paxosClient := proto.NewPaxosClient(conn)
+				ctx := context.Background()
+				response, err := paxosClient.PrintBalance(ctx, &proto.PrintBalanceRequest{
+					ClientId: clientInput,
+				})
+				conn.Close()
+
+				if err != nil {
+					balances = append(balances, fmt.Sprintf("n%d: ERROR", nodeNum))
+				} else {
+					balances = append(balances, fmt.Sprintf("n%d: %s", nodeNum, response.GetBalance()))
+				}
+			}
+
+			// Print in the format: PrintBalance(4005): n4: 8, n5: 8, n6: 10
+			fmt.Printf("PrintBalance(%s): %s\n", clientInput, strings.Join(balances, ", "))
 		default:
 			if err := CheckDBStateConsistency("logs", nodesPerCluster, numShards); err != nil {
 				log.Printf("Error checking DB state consistency: %v", err)
