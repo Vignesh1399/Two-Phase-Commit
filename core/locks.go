@@ -76,6 +76,22 @@ func (s *PaxosServer) ReleaseLocks(clientIds ...string) {
 	}
 }
 
+// ReleaseAllLocks releases all locks held by this node (used when node is killed)
+func (s *PaxosServer) ReleaseAllLocks() {
+	s.LockMu.Lock()
+	defer s.LockMu.Unlock()
+
+	if len(s.LockTable) == 0 {
+		return
+	}
+
+	log.Printf("[Node: %s] Releasing ALL locks (%d locks held)", s.NodeId, len(s.LockTable))
+	for clientId := range s.LockTable {
+		delete(s.LockTable, clientId)
+		log.Printf("[Node: %s] Lock RELEASED for client %s (node killed)", s.NodeId, clientId)
+	}
+}
+
 // IsLocked checks if a client record is currently locked
 func (s *PaxosServer) IsLocked(clientId string) bool {
 	s.LockMu.RLock()

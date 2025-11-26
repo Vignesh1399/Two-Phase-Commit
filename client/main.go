@@ -506,17 +506,12 @@ func executeFailNode(nodeName string) {
 	paxosClient := proto.NewPaxosClient(conn)
 	ctx := context.Background()
 
-	// Try to kill leader first, if it fails, try regular kill
-	_, err = paxosClient.KillLeader(ctx, &proto.KillLeaderRequest{})
+	_, err = paxosClient.KillRessurrect(ctx, &proto.KillRessurrectRequest{
+		Alive: false,
+	})
 	if err != nil {
-		// If not leader, try regular kill
-		_, err = paxosClient.KillRessurrect(ctx, &proto.KillRessurrectRequest{
-			Alive: false,
-		})
-		if err != nil {
-			log.Printf("Could not kill node %s (%s): %v", nodeName, nodeAddr, err)
-			return
-		}
+		log.Printf("Could not kill node %s (%s): %v", nodeName, nodeAddr, err)
+		return
 	}
 	log.Printf("Killed node %s (%s)", nodeName, nodeAddr)
 }
@@ -587,18 +582,11 @@ func configureLiveNodes(liveNodes []string) {
 			}
 		} else {
 			// Node should be dead
-			// Try kill leader first
-			_, err = paxosClient.KillLeader(ctx, &proto.KillLeaderRequest{})
-			if err != nil {
-				// Not leader, try regular kill
-				_, err = paxosClient.KillRessurrect(ctx, &proto.KillRessurrectRequest{
-					Alive: false,
-				})
-				if err == nil {
-					log.Printf("Configured node %s (%s) as dead", nodeName, nodeAddr)
-				}
-			} else {
-				log.Printf("Killed leader node %s (%s)", nodeName, nodeAddr)
+			_, err = paxosClient.KillRessurrect(ctx, &proto.KillRessurrectRequest{
+				Alive: false,
+			})
+			if err == nil {
+				log.Printf("Configured node %s (%s) as dead", nodeName, nodeAddr)
 			}
 		}
 		conn.Close()

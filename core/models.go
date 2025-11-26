@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"sync"
 	"time"
 
@@ -95,16 +96,16 @@ type PaxosServer struct {
 	Connections         map[string]pb.PaxosClient
 	ClusterConnections  map[string]pb.PaxosClient
 
-	AllAcceptedEntries         map[int64]*pb.AcceptLogEntry
+	AllAcceptedEntries         map[string]*pb.AcceptLogEntry
 	HighAcceptedSequenceNumber int64
-	RequestState               map[int64]RequestState
+	RequestState               map[string]RequestState
 	NewViewLog                 []string
 	LastExecSeq                int64
-	Pending                    map[int64]*pb.AcceptLogEntry
+	Pending                    map[string]*pb.AcceptLogEntry
 
 	ExecWaiters        map[int64]chan ExecutionResult
 	PreparePromises    map[int64][]*pb.Promise
-	AcceptVotes        map[int64]map[string]bool
+	AcceptVotes        map[string]map[string]bool
 	NewViewAcks        map[int64][]*pb.Accepted
 	LastReplyTimestamp map[string]int64
 	ReplyClients       map[string]pb.ClientListenerClient
@@ -147,4 +148,8 @@ type TwoPCParticipantState struct {
 	PreparePhase   bool // true if prepare phase Paxos completed
 	CommitPhase    bool // true if commit phase Paxos completed
 	Aborted        bool // true if transaction was aborted
+}
+
+func GetEntryKey(seq int64, phase pb.TwoPCPhase) string {
+	return fmt.Sprintf("%d_%s", seq, phase)
 }

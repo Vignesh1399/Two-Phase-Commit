@@ -100,9 +100,10 @@ func (s *PaxosServer) TwoPCPrepareRPC(ctx context.Context, req *pb.TwoPCPrepare)
 func (s *PaxosServer) waitForPrepareAndNotifyCoordinator(seq int64, prepareReq *pb.TwoPCPrepare) {
 	// Wait for the PREPARE to be executed
 	// We check RequestState periodically
+	key := GetEntryKey(seq, pb.TwoPCPhase_PREPARE)
 	for i := 0; i < 50; i++ {
 		s.Mu.RLock()
-		state, ok := s.RequestState[seq]
+		state, ok := s.RequestState[key]
 		s.Mu.RUnlock()
 
 		if ok && state == Executed {
@@ -215,22 +216,22 @@ func (s *PaxosServer) TwoPCCommitRPC(ctx context.Context, req *pb.TwoPCCommit) (
 	// We need to use the SAME sequence number for COMMIT
 	s.Mu.Lock()
 	var prepareSeq int64 = -1
-	for seq, entry := range s.Pending {
+	for _, entry := range s.Pending {
 		if entry.Phase == pb.TwoPCPhase_PREPARE &&
 			entry.AcceptVal.GetTimestamp() == req.Timestamp &&
 			entry.AcceptVal.GetClientId() == req.ClientId {
-			prepareSeq = seq
+			prepareSeq = entry.AcceptSeq
 			break
 		}
 	}
 
 	if prepareSeq == -1 {
 		// PREPARE already executed, check AllAcceptedEntries
-		for seq, entry := range s.AllAcceptedEntries {
+		for _, entry := range s.AllAcceptedEntries {
 			if entry.Phase == pb.TwoPCPhase_PREPARE &&
 				entry.AcceptVal.GetTimestamp() == req.Timestamp &&
 				entry.AcceptVal.GetClientId() == req.ClientId {
-				prepareSeq = seq
+				prepareSeq = entry.AcceptSeq
 				break
 			}
 		}
@@ -278,21 +279,21 @@ func (s *PaxosServer) TwoPCAbortRPC(ctx context.Context, req *pb.TwoPCAbort) (*e
 	// Find the sequence number used for PREPARE
 	s.Mu.Lock()
 	var prepareSeq int64 = -1
-	for seq, entry := range s.Pending {
+	for _, entry := range s.Pending {
 		if entry.Phase == pb.TwoPCPhase_PREPARE &&
 			entry.AcceptVal.GetTimestamp() == req.Timestamp &&
 			entry.AcceptVal.GetClientId() == req.ClientId {
-			prepareSeq = seq
+			prepareSeq = entry.AcceptSeq
 			break
 		}
 	}
 
 	if prepareSeq == -1 {
-		for seq, entry := range s.AllAcceptedEntries {
+		for _, entry := range s.AllAcceptedEntries {
 			if entry.Phase == pb.TwoPCPhase_PREPARE &&
 				entry.AcceptVal.GetTimestamp() == req.Timestamp &&
 				entry.AcceptVal.GetClientId() == req.ClientId {
-				prepareSeq = seq
+				prepareSeq = entry.AcceptSeq
 				break
 			}
 		}

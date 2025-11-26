@@ -79,12 +79,21 @@ func (s *PaxosServer) PrintStatus(ctx context.Context, request *pb.PrintStatusRe
 	s.Mu.RLock()
 	defer s.Mu.RUnlock()
 	seq := request.GetSequenceNumber()
-	state, exists := s.RequestState[seq]
+
 	var status string
-	if !exists {
+	found := false
+	phases := []pb.TwoPCPhase{pb.TwoPCPhase_INTRA_SHARD, pb.TwoPCPhase_PREPARE, pb.TwoPCPhase_COMMIT, pb.TwoPCPhase_ABORT}
+
+	for _, phase := range phases {
+		key := GetEntryKey(seq, phase)
+		if state, ok := s.RequestState[key]; ok {
+			status += fmt.Sprintf("%s: %s; ", phase, state)
+			found = true
+		}
+	}
+
+	if !found {
 		status = NoStatus.String()
-	} else {
-		status = state.String()
 	}
 	return &pb.PrintStatusResponse{Status: status}, nil
 }

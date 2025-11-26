@@ -32,12 +32,16 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 	toClient := tx.GetToClientId()
 
 	// Check if this is a cross-shard transaction
+	// Read-only transactions are always intra-shard (only involve fromClient)
 	fromShard := s.GetShardID(fromClient)
 	toShard := s.GetShardID(toClient)
 	myShard := s.GetNodeShardID(int(s.Port))
 
-	// Cross-shard transaction
-	if fromShard != toShard {
+	// For read operations, toClient is empty, so treat as intra-shard
+	isReadOnly := tx.GetOp() == pb.OpType_READ
+
+	// Cross-shard transaction (only for TRANSFER operations)
+	if !isReadOnly && fromShard != toShard {
 		// Check idempotency
 		idempotencyKey := fmt.Sprintf("tx_id:%s_%d", request.GetClientId(), request.GetTimestamp())
 		_, err := s.RedisClient.Get(ctx, idempotencyKey).Result()
@@ -91,7 +95,7 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 		s.ExecWaiters[currentSequence] = execCh
 		s.Mu.Unlock()
 
-		log.Printf("%s Coordinator starting 2PC PREPARE, assigning seq %d\n", s.NodeId, currentSequence)
+		log.Printf("%s Coordinator starting AcceptRequest, assigning seq %d, phase %v\n", s.NodeId, currentSequence, pb.TwoPCPhase_PREPARE)
 		acceptReq := &pb.AcceptRequest{
 			BallotNumber:   currentBallot,
 			SequenceNumber: currentSequence,
@@ -108,9 +112,17 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 	}
 
 	// Intra-shard transaction
-	// For intra-shard transactions, check locks before processing
-	if fromShard == toShard && fromShard == myShard {
-		// Intra-shard transaction - check locks
+	// For read-only: only check fromShard == myShard
+	// For transfers: check both fromShard == toShard == myShard
+	isIntraShard := false
+	if isReadOnly {
+		isIntraShard = (fromShard == myShard)
+	} else {
+		isIntraShard = (fromShard == toShard && fromShard == myShard)
+	}
+
+	if isIntraShard {
+		// Intra-shard transaction - check locks before processing
 		if tx.GetOp() == pb.OpType_READ {
 			// Read operation - only need lock on sender
 			if s.IsLocked(fromClient) {
@@ -127,7 +139,6 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 			}
 		}
 	}
-	// TODO: Phase 3 - Add cross-shard transaction routing here
 
 	s.Mu.Lock()
 
