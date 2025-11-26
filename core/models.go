@@ -124,6 +124,10 @@ type PaxosServer struct {
 	// 2PC Participant state (for transactions where this cluster is participant)
 	ParticipantState   map[string]*TwoPCParticipantState // key: "timestamp_clientId"
 	ParticipantStateMu sync.RWMutex
+
+	// Idempotency (in-memory)
+	IdempotencyTable map[string]string // key: "tx_id:..." -> status
+	IdempotencyMu    sync.RWMutex
 }
 
 // TwoPCCoordinatorState tracks the state of a 2PC transaction from coordinator's perspective

@@ -117,6 +117,7 @@ func main() {
 		LockTable:        make(map[string]bool),
 		CoordinatorState: make(map[string]*core.TwoPCCoordinatorState),
 		ParticipantState: make(map[string]*core.TwoPCParticipantState),
+		IdempotencyTable: make(map[string]string),
 	}
 
 	replyAddr := "localhost:50056"
