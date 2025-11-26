@@ -287,6 +287,11 @@ func (s *PaxosServer) executePrepare(ctx context.Context, seq int64, msg *pb.Cli
 		}
 	}
 
+	// Start Coordinator Logic (for sender's cluster)
+	if isSender {
+		s.StartCoordinator(ctx, seq, msg)
+	}
+
 	return "Prepared", true, nil
 }
 
