@@ -46,8 +46,10 @@ func (s *PaxosServer) Commit(ctx context.Context, request *pb.CommitRequest) (*e
 		Phase:     phase,
 	}
 	key := GetEntryKey(seq, phase)
-	s.Pending[key] = entry
-	s.RequestState[key] = Committed
+	if s.RequestState[key] != Executed {
+		s.Pending[key] = entry
+		s.RequestState[key] = Committed
+	}
 
 	for {
 		nextSeq := s.LastExecSeq + 1
