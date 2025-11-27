@@ -319,39 +319,6 @@ func (s *PaxosServer) executePrepare(ctx context.Context, seq int64, msg *pb.Cli
 		}
 	}
 
-	// 1. Acquire lock if not already held (handles recovery after leader change)
-	// if !s.IsLocked(targetClient) {
-	// 	log.Printf("[Node: %s] Lock not held for %s, attempting to acquire (recovery scenario)", s.NodeId, targetClient)
-
-	// 	if !s.TryAcquireLock(targetClient) {
-	// 		log.Printf("[Node: %s] FAILED PREPARE: Cannot acquire lock for %s - will auto-propose ABORT", s.NodeId, targetClient)
-
-	// 		// Auto-propose ABORT so we can make progress
-	// 		// Note: We're called from Commit() which holds s.Mu, so we can safely read state
-	// 		currentBallot := s.CurrentBallot
-	// 		currentNodeId := s.NodeId
-	// 		isLeader := s.State == Leader
-
-	// 		if isLeader {
-	// 			go func() {
-	// 				acceptReq := &pb.AcceptRequest{
-	// 					BallotNumber:   currentBallot,
-	// 					SequenceNumber: seq,
-	// 					Message:        msg,
-	// 					NodeId:         currentNodeId,
-	// 					Phase:          pb.TwoPCPhase_ABORT,
-	// 				}
-	// 				log.Printf("[Node: %s] Auto-proposing ABORT for seq %d (lock unavailable)", currentNodeId, seq)
-	// 				s.BroadcastAccept(context.Background(), acceptReq)
-	// 			}()
-	// 		}
-
-	// 		return "Prepare failed: Lock unavailable", false, nil
-	// 	}
-
-	// 	log.Printf("[Node: %s] Successfully acquired lock for %s during PREPARE", s.NodeId, targetClient)
-	// }
-
 	// 2. Check Balance & Record WAL (only for sender)
 	if isSender {
 		balanceStr, err := s.RedisClient.Get(ctx, targetClient).Result()
