@@ -626,6 +626,7 @@ func examineNodes(nodes []string) {
 		case "4":
 			utils.CallPrintView(nodes)
 		case "5":
+			utils.CallResetState(nodes)
 			return
 		case "6":
 			maxNode := numShards * nodesPerCluster

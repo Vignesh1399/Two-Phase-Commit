@@ -183,6 +183,12 @@ message TwoPCAck {
   bool success = 5;
 }
 
+message ResetStateRequest {}
+
+message ResetStateResponse {
+  bool success = 1;
+}
+
 
 service Paxos {
   rpc Request(ClientRequest) returns (google.protobuf.Empty) {}
@@ -206,6 +212,7 @@ service Paxos {
   rpc PrintView(PrintLogRequest) returns (PrintLogResponse) {}
   rpc PrintBalance(PrintBalanceRequest) returns (PrintBalanceResponse) {}
   rpc KillLeader(KillLeaderRequest) returns (KillLeaderResponse) {}
+  rpc ResetState(ResetStateRequest) returns (ResetStateResponse) {}
   
   // 2PC RPCs for cross-shard transactions
   rpc TwoPCPrepareRPC(TwoPCPrepare) returns (google.protobuf.Empty) {}

@@ -145,3 +145,32 @@ func CallKillLeader(nodes []string) {
 		}
 	}
 }
+
+func CallResetState(nodes []string) {
+	log.Println("Resetting state on all nodes...")
+	var wg sync.WaitGroup
+	for _, node := range nodes {
+		wg.Go(func() {
+			conn, err := Connect(node)
+			if err != nil {
+				log.Printf("Failed to connect to node %s: %v", node, err)
+				return
+			}
+			defer conn.Close()
+
+			client := pb.NewPaxosClient(conn)
+			resp, err := client.ResetState(context.Background(), &pb.ResetStateRequest{})
+			if err != nil {
+				log.Printf("Error calling ResetState on node %s: %v", node, err)
+				return
+			}
+			if resp.GetSuccess() {
+				log.Printf("Successfully reset state on node (%s)", node)
+			} else {
+				log.Printf("Failed to reset state on node (%s)", node)
+			}
+		})
+	}
+	wg.Wait()
+	log.Println("State reset complete on all nodes")
+}

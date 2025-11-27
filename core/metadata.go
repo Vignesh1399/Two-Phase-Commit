@@ -8,6 +8,7 @@ import (
 	pb "paxos/proto"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/redis/go-redis/v9"
 )
@@ -168,4 +169,90 @@ func (s *PaxosServer) PrintBalance(ctx context.Context, request *pb.PrintBalance
 	}
 
 	return &pb.PrintBalanceResponse{Balance: balance}, nil
+}
+
+func (s *PaxosServer) ResetState(ctx context.Context, request *pb.ResetStateRequest) (*pb.ResetStateResponse, error) {
+	log.Printf("[Node: %s] Resetting server state to startup configuration", s.NodeId)
+
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+
+	// Stop election timer if it exists
+	if s.ElectionTimer != nil {
+		s.ElectionTimer.Stop()
+		s.ElectionTimer = nil
+	}
+
+	// Reset Paxos state variables (keep connection-related objects unchanged)
+	s.CurrentBallot = nil
+	s.Log = make([]string, 0)
+	s.State = Starting
+	s.LastPrepareReceived = time.Now()
+
+	// Reset Paxos data structures
+	s.AllAcceptedEntries = make(map[string]*pb.AcceptLogEntry)
+	s.HighAcceptedSequenceNumber = 0
+	s.NewViewLog = make([]string, 0)
+	s.RequestState = make(map[string]RequestState)
+	s.LastExecSeq = 0
+	s.Pending = make(map[string]*pb.AcceptLogEntry)
+
+	// Reset execution and voting maps
+	s.ExecWaiters = make(map[int64]chan ExecutionResult)
+	s.PreparePromises = make(map[int64][]*pb.Promise)
+	s.AcceptVotes = make(map[string]map[string]bool)
+	s.NewViewAcks = make(map[int64][]*pb.Accepted)
+	s.LastReplyTimestamp = make(map[string]int64)
+
+	// Reset 2PC state
+	s.LockMu.Lock()
+	s.LockTable = make(map[string]bool)
+	s.LockMu.Unlock()
+
+	s.CoordinatorStateMu.Lock()
+	// Close any open channels in coordinator states before clearing
+	for _, coordState := range s.CoordinatorState {
+		if coordState.PreparedChan != nil {
+			close(coordState.PreparedChan)
+		}
+	}
+	s.CoordinatorState = make(map[string]*TwoPCCoordinatorState)
+	s.CoordinatorStateMu.Unlock()
+
+	s.ParticipantStateMu.Lock()
+	s.ParticipantState = make(map[string]*TwoPCParticipantState)
+	s.ParticipantStateMu.Unlock()
+
+	s.IdempotencyMu.Lock()
+	s.IdempotencyTable = make(map[string]string)
+	s.IdempotencyMu.Unlock()
+
+	// Note: We keep the following unchanged as they are connection-related or configuration:
+	// - RedisClient (connection)
+	// - NodeId (configuration)
+	// - Port (configuration)
+	// - Peers (configuration)
+	// - Connections (connection map)
+	// - ClusterConnections (connection map)
+	// - ReplyClients (connection map)
+	// - NodesPerCluster (configuration)
+	// - NumShards (configuration)
+
+	// If this is the first node in its cluster (port ends with 01), make it leader immediately
+	// For cluster 1: 50101, cluster 2: 50201, cluster 3: 50301
+	if int(s.Port)%100 == 1 {
+		s.CurrentBallot = &pb.BallotNum{
+			BallotSequenceNumber: 0,
+			ProcessId:            s.Port,
+		}
+		s.BecomeLeader()
+		log.Printf("[Node: %s] Reset complete - Initialized as Leader. Starting heartbeat.", s.NodeId)
+	} else {
+		log.Printf("[Node: %s] Reset complete - Resetting election timer to start consensus lifecycle.", s.NodeId)
+		time.Sleep(time.Second)
+		s.ResetElectionTimer()
+	}
+
+	log.Printf("[Node: %s] Server state successfully reset", s.NodeId)
+	return &pb.ResetStateResponse{Success: true}, nil
 }
