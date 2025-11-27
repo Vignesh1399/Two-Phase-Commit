@@ -104,6 +104,7 @@ func main() {
 		RequestState:               make(map[string]core.RequestState),
 		LastExecSeq:                0,
 		Pending:                    make(map[string]*pb.AcceptLogEntry),
+		ExecutionMessage:           make(map[string]string),
 		ExecWaiters:                make(map[int64]chan core.ExecutionResult),
 		PreparePromises:            make(map[int64][]*pb.Promise),
 		AcceptVotes:                make(map[string]map[string]bool),
@@ -155,6 +156,10 @@ func main() {
 	} else {
 		log.Printf("[Node: %s] Server initialized. Resetting election timer to start consensus lifecycle.\n", ps.NodeId)
 		time.Sleep(time.Second)
+		ps.CurrentBallot = &pb.BallotNum{
+			BallotSequenceNumber: 0,
+			ProcessId:            int64(*port)/100*100 + 1,
+		}
 		ps.ResetElectionTimer()
 	}
 

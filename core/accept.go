@@ -99,6 +99,30 @@ func (s *PaxosServer) AcceptReply(ctx context.Context, accepted *pb.Accepted) (*
 			go s.sendCommit(context.Background(), peerAddr, commitReq)
 		}
 
+		// After quorum, send notifications to coordinator/participant based on phase
+		msg := accepted.GetMessage()
+		tx := msg.GetTransaction()
+		fromClient := tx.GetFromClientId()
+
+		myShard := s.GetNodeShardID(int(s.Port))
+		fromShard := s.GetShardID(fromClient)
+
+		// Determine if we're coordinator or participant
+		isCoordinator := fromShard == myShard
+
+		switch phase {
+		case pb.TwoPCPhase_COMMIT:
+			if isCoordinator {
+				// We're coordinator, send COMMIT to participant
+				go s.sendCommitToParticipant(msg)
+			}
+		case pb.TwoPCPhase_ABORT:
+			if isCoordinator {
+				// We're coordinator, send ABORT to participant
+				go s.sendAbortToParticipant(msg)
+			}
+		}
+
 		s.Mu.Unlock()
 		// Commit Locally / Trigger Execution
 		s.Commit(context.Background(), commitReq)

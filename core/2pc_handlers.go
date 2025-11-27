@@ -101,7 +101,7 @@ func (s *PaxosServer) waitForPrepareAndNotifyCoordinator(seq int64, prepareReq *
 	// Wait for the PREPARE to be executed
 	// We check RequestState periodically
 	key := GetEntryKey(seq, pb.TwoPCPhase_PREPARE)
-	for i := 0; i < 50; i++ {
+	for i := 0; i < 20; i++ {
 		s.Mu.RLock()
 		state, ok := s.RequestState[key]
 		s.Mu.RUnlock()
@@ -301,7 +301,7 @@ func (s *PaxosServer) TwoPCAbortRPC(ctx context.Context, req *pb.TwoPCAbort) (*e
 
 	if prepareSeq == -1 {
 		s.Mu.Unlock()
-		return &emptypb.Empty{}, fmt.Errorf("PREPARE not found for transaction")
+		return &emptypb.Empty{}, nil
 	}
 
 	currentBallot := s.CurrentBallot

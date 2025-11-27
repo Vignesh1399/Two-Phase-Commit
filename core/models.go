@@ -102,6 +102,7 @@ type PaxosServer struct {
 	NewViewLog                 []string
 	LastExecSeq                int64
 	Pending                    map[string]*pb.AcceptLogEntry
+	ExecutionMessage           map[string]string
 
 	ExecWaiters        map[int64]chan ExecutionResult
 	PreparePromises    map[int64][]*pb.Promise

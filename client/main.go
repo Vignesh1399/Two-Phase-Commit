@@ -455,8 +455,9 @@ func fireTransactionsInParallel(transactionSet TransactionSet, clients map[strin
 func trySendTransaction(client *Client, tx TransactionInfo, timestamp int64, shardId int, leaderAddr string) bool {
 	attempted := make(map[string]bool)
 	nodes := getNodes(shardId)
-
-	if sendTransactionToNode(client, tx, timestamp, leaderAddr) {
+	var message string
+	var success bool
+	if success, message = sendTransactionToNode(client, tx, timestamp, leaderAddr); success || message == "Failure: Insufficient funds" {
 		return true
 	}
 	attempted[leaderAddr] = true
@@ -465,17 +466,17 @@ func trySendTransaction(client *Client, tx TransactionInfo, timestamp int64, sha
 		if attempted[node] {
 			continue
 		}
-		if sendTransactionToNode(client, tx, timestamp, node) {
+		if success, message = sendTransactionToNode(client, tx, timestamp, node); success || message == "Failure: Insufficient funds" {
 			return true
 		}
 	}
 	return false
 }
 
-func sendTransactionToNode(client *Client, tx TransactionInfo, timestamp int64, nodeAddr string) bool {
+func sendTransactionToNode(client *Client, tx TransactionInfo, timestamp int64, nodeAddr string) (bool, string) {
 	paxosClient, err := getPaxosClientForNode(nodeAddr)
 	if err != nil {
-		return false
+		return false, ""
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), client.timeout)
 	defer cancel()
@@ -483,11 +484,11 @@ func sendTransactionToNode(client *Client, tx TransactionInfo, timestamp int64, 
 	reply, err := client.SubmitTransaction(ctx, paxosClient, tx, timestamp)
 	if err != nil {
 		invalidateNodeConnection(nodeAddr)
-		return false
+		return false, ""
 	}
 
 	updateShardLeaderFromReply(reply)
-	return reply.GetResult()
+	return reply.GetResult(), reply.GetValue()
 }
 
 func executeFailNode(nodeName string) {

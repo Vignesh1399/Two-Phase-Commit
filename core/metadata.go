@@ -196,6 +196,7 @@ func (s *PaxosServer) ResetState(ctx context.Context, request *pb.ResetStateRequ
 	s.RequestState = make(map[string]RequestState)
 	s.LastExecSeq = 0
 	s.Pending = make(map[string]*pb.AcceptLogEntry)
+	s.ExecutionMessage = make(map[string]string)
 
 	// Reset execution and voting maps
 	s.ExecWaiters = make(map[int64]chan ExecutionResult)

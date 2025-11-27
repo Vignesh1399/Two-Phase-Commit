@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"strconv"
-	"time"
 
 	pb "paxos/proto"
 
@@ -82,13 +81,14 @@ func (s *PaxosServer) Commit(ctx context.Context, request *pb.CommitRequest) (*e
 		keyPrepare := GetEntryKey(nextSeq, pb.TwoPCPhase_PREPARE)
 		if entry, ok := s.Pending[keyPrepare]; ok {
 			if s.RequestState[keyPrepare] != Executed {
-				_, _, err := s.executeTransaction(context.Background(), nextSeq, entry)
+				executedMessage, _, err := s.executeTransaction(context.Background(), nextSeq, entry)
 				if err != nil {
 					log.Println("Failed to execute transaction:", "sequence number", nextSeq, "error", err)
 					return nil, fmt.Errorf("failed to execute transaction: %v", err)
 				}
 				log.Printf("[Node: %s] Executed PREPARE for sequence %d (not advancing LastExecSeq)", s.NodeId, nextSeq)
 				s.RequestState[keyPrepare] = Executed
+				s.ExecutionMessage[keyPrepare] = executedMessage
 			}
 			// Don't delete from Pending yet? Actually we can delete if we mark as Executed.
 			// But if we delete, we can't re-execute if needed (idempotency handles re-execution).
@@ -130,6 +130,10 @@ func (s *PaxosServer) Commit(ctx context.Context, request *pb.CommitRequest) (*e
 			// Notify ExecWaiters
 			if s.ExecWaiters != nil {
 				if ch, ok := s.ExecWaiters[nextSeq]; ok {
+					if s.ExecutionMessage[keyPrepare] == "Failure: Insufficient funds" {
+						val = "Failure: Insufficient funds"
+						success = false
+					}
 					ch <- ExecutionResult{Success: success, Value: val}
 					close(ch)
 					delete(s.ExecWaiters, nextSeq)
@@ -240,7 +244,7 @@ func (s *PaxosServer) executeIntraShard(ctx context.Context, seq int64, msg *pb.
 	if currentBalance < amount {
 		log.Printf("[Node %s] Transaction FAILED: Insufficient funds for %s", s.NodeId, fromClient)
 		s.RedisClient.Set(ctx, idempotencyKey, "done", 0)
-		return "Failure: Insufficient funds", true, nil
+		return "Failure: Insufficient funds", false, nil
 	}
 
 	// Execute transaction atomically
@@ -316,39 +320,37 @@ func (s *PaxosServer) executePrepare(ctx context.Context, seq int64, msg *pb.Cli
 	}
 
 	// 1. Acquire lock if not already held (handles recovery after leader change)
-	if !s.IsLocked(targetClient) {
-		log.Printf("[Node: %s] Lock not held for %s, attempting to acquire (recovery scenario)", s.NodeId, targetClient)
+	// if !s.IsLocked(targetClient) {
+	// 	log.Printf("[Node: %s] Lock not held for %s, attempting to acquire (recovery scenario)", s.NodeId, targetClient)
 
-		if !s.TryAcquireLock(targetClient) {
-			log.Printf("[Node: %s] FAILED PREPARE: Cannot acquire lock for %s - will auto-propose ABORT", s.NodeId, targetClient)
+	// 	if !s.TryAcquireLock(targetClient) {
+	// 		log.Printf("[Node: %s] FAILED PREPARE: Cannot acquire lock for %s - will auto-propose ABORT", s.NodeId, targetClient)
 
-			// Auto-propose ABORT so we can make progress
-			// Note: We're called from Commit() which holds s.Mu, so we can safely read state
-			currentBallot := s.CurrentBallot
-			currentNodeId := s.NodeId
-			isLeader := s.State == Leader
+	// 		// Auto-propose ABORT so we can make progress
+	// 		// Note: We're called from Commit() which holds s.Mu, so we can safely read state
+	// 		currentBallot := s.CurrentBallot
+	// 		currentNodeId := s.NodeId
+	// 		isLeader := s.State == Leader
 
-			if isLeader {
-				go func() {
-					time.Sleep(10 * time.Millisecond)
+	// 		if isLeader {
+	// 			go func() {
+	// 				acceptReq := &pb.AcceptRequest{
+	// 					BallotNumber:   currentBallot,
+	// 					SequenceNumber: seq,
+	// 					Message:        msg,
+	// 					NodeId:         currentNodeId,
+	// 					Phase:          pb.TwoPCPhase_ABORT,
+	// 				}
+	// 				log.Printf("[Node: %s] Auto-proposing ABORT for seq %d (lock unavailable)", currentNodeId, seq)
+	// 				s.BroadcastAccept(context.Background(), acceptReq)
+	// 			}()
+	// 		}
 
-					acceptReq := &pb.AcceptRequest{
-						BallotNumber:   currentBallot,
-						SequenceNumber: seq,
-						Message:        msg,
-						NodeId:         currentNodeId,
-						Phase:          pb.TwoPCPhase_ABORT,
-					}
-					log.Printf("[Node: %s] Auto-proposing ABORT for seq %d (lock unavailable)", currentNodeId, seq)
-					s.BroadcastAccept(context.Background(), acceptReq)
-				}()
-			}
+	// 		return "Prepare failed: Lock unavailable", false, nil
+	// 	}
 
-			return "Prepare failed: Lock unavailable", false, nil
-		}
-
-		log.Printf("[Node: %s] Successfully acquired lock for %s during PREPARE", s.NodeId, targetClient)
-	}
+	// 	log.Printf("[Node: %s] Successfully acquired lock for %s during PREPARE", s.NodeId, targetClient)
+	// }
 
 	// 2. Check Balance & Record WAL (only for sender)
 	if isSender {
@@ -368,8 +370,19 @@ func (s *PaxosServer) executePrepare(ctx context.Context, seq int64, msg *pb.Cli
 
 		if currentBalance < amount {
 			log.Printf("[Node %s] Transaction FAILED: Insufficient funds for %s", s.NodeId, targetClient)
-			go s.StartCoordinator(ctx, seq, msg)
-			return "Failure: Insufficient funds", true, nil
+
+			go func() {
+				acceptReq := &pb.AcceptRequest{
+					BallotNumber:   s.CurrentBallot,
+					SequenceNumber: seq,
+					Message:        msg,
+					NodeId:         s.NodeId,
+					Phase:          pb.TwoPCPhase_ABORT,
+				}
+				log.Printf("[Node: %s] Auto-proposing ABORT for seq %d (lock unavailable)", s.NodeId, seq)
+				s.BroadcastAccept(context.Background(), acceptReq)
+			}()
+			return "Failure: Insufficient funds", false, nil
 		}
 
 		// Record WAL
@@ -416,11 +429,21 @@ func (s *PaxosServer) executePrepare(ctx context.Context, seq int64, msg *pb.Cli
 		s.IdempotencyMu.Lock()
 		s.IdempotencyTable[idempotencyKey] = "pending"
 		s.IdempotencyMu.Unlock()
+		// send prepared to coordinator
+
 	}
 
 	// Start Coordinator Logic (for sender's cluster)
 	if isSender {
 		go s.StartCoordinator(ctx, seq, msg)
+	} else {
+		preparedReq := &pb.TwoPCPrepare{
+			Transaction:    tx,
+			Timestamp:      msg.GetTimestamp(),
+			ClientId:       msg.GetClientId(),
+			SequenceNumber: seq,
+		}
+		go s.sendPreparedToCoordinator(preparedReq)
 	}
 
 	return "Prepared", true, nil
@@ -475,8 +498,9 @@ func (s *PaxosServer) executeAbort(ctx context.Context, seq int64, msg *pb.Clien
 
 	myShard := s.GetNodeShardID(int(s.Port))
 	targetClient := ""
+	isSender := s.GetShardID(fromClient) == myShard
 
-	if s.GetShardID(fromClient) == myShard {
+	if isSender {
 		targetClient = fromClient
 	} else if s.GetShardID(toClient) == myShard {
 		targetClient = toClient
@@ -488,7 +512,7 @@ func (s *PaxosServer) executeAbort(ctx context.Context, seq int64, msg *pb.Clien
 	// If lock is not held, we already executed Abort
 	if !s.IsLocked(targetClient) {
 		log.Printf("[Node: %s] Abort already executed for seq %d (lock not held), skipping.", s.NodeId, seq)
-		return "Aborted", false, nil
+		return "Aborted", true, nil
 	}
 
 	// 1. Undo from WAL
@@ -497,15 +521,7 @@ func (s *PaxosServer) executeAbort(ctx context.Context, seq int64, msg *pb.Clien
 	// 2. Release Lock
 	s.ReleaseLock(targetClient)
 
-	// 3. Delete Idempotency Key (so it can be retried)
-	idempotencyKey := fmt.Sprintf("tx_id:%s_%d", msg.GetClientId(), msg.GetTimestamp())
-
-	s.IdempotencyMu.Lock()
-	delete(s.IdempotencyTable, idempotencyKey)
-	s.IdempotencyMu.Unlock()
-	log.Printf("[Node: %s] Deleted idempotency key %s after ABORT", s.NodeId, idempotencyKey)
-
-	return "Aborted", false, nil
+	return "Aborted", true, nil
 }
 
 func (s *PaxosServer) sendCommit(ctx context.Context, peer string, request *pb.CommitRequest) {

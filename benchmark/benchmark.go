@@ -285,7 +285,7 @@ func RunBenchmark(
 					select {
 					case reply := <-replyCh:
 						// Got reply from listener - this is the actual transaction result
-						txSuccess = reply.GetResult()
+						txSuccess = reply.GetResult() || reply.GetValue() == "Failure: Insufficient funds"
 						if !txSuccess {
 							log.Printf("[WARN] Transaction marked as failed by server")
 							txErr = fmt.Errorf("transaction failed")
