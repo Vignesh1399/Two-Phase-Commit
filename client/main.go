@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"paxos/benchmark"
 	"paxos/proto"
 	"paxos/utils"
 	"strconv"
@@ -605,6 +606,7 @@ func examineNodes(nodes []string) {
 		fmt.Println("6. Kill Node")
 		fmt.Println("7. Resurrect Node")
 		fmt.Println("8. PrintBalance")
+		fmt.Println("9. Performance")
 		fmt.Print("> ")
 
 		input, _ := reader.ReadString('\n')
@@ -740,6 +742,167 @@ func examineNodes(nodes []string) {
 
 			// Print in the format: PrintBalance(4005): n4: 8, n5: 8, n6: 10
 			fmt.Printf("PrintBalance(%s): %s\n", clientInput, strings.Join(balances, ", "))
+		case "9":
+			// Performance Benchmark
+			fmt.Println("\n=== Performance Benchmark Configuration ===")
+
+			// Ask if user wants to generate new workload
+			fmt.Print("Generate new workload? (y/n, default: n): ")
+			generateInput, _ := reader.ReadString('\n')
+			generateInput = strings.TrimSpace(strings.ToLower(generateInput))
+
+			csvPath := "data/load.csv"
+
+			if generateInput == "y" || generateInput == "yes" {
+				// Workload generation parameters
+				fmt.Println("\n--- Workload Generation Parameters ---")
+
+				// Total transactions
+				fmt.Print("Total transactions to generate (default: 1000): ")
+				totalTxInput, _ := reader.ReadString('\n')
+				totalTxInput = strings.TrimSpace(totalTxInput)
+				totalTransactions := 1000
+				if totalTxInput != "" {
+					if tx, err := strconv.Atoi(totalTxInput); err == nil && tx > 0 {
+						totalTransactions = tx
+					}
+				}
+
+				// Read-only percentage
+				fmt.Print("Read-only transaction percentage (0-100, default: 50): ")
+				readOnlyInput, _ := reader.ReadString('\n')
+				readOnlyInput = strings.TrimSpace(readOnlyInput)
+				readOnlyPercent := 50
+				if readOnlyInput != "" {
+					if ro, err := strconv.Atoi(readOnlyInput); err == nil && ro >= 0 && ro <= 100 {
+						readOnlyPercent = ro
+					}
+				}
+
+				// Cross-shard percentage
+				fmt.Print("Cross-shard transaction percentage (0-100, default: 30): ")
+				crossShardInput, _ := reader.ReadString('\n')
+				crossShardInput = strings.TrimSpace(crossShardInput)
+				crossShardPercent := 30
+				if crossShardInput != "" {
+					if cs, err := strconv.Atoi(crossShardInput); err == nil && cs >= 0 && cs <= 100 {
+						crossShardPercent = cs
+					}
+				}
+
+				// Number of clients
+				fmt.Print("Number of client IDs to use (default: 100): ")
+				numClientsInput, _ := reader.ReadString('\n')
+				numClientsInput = strings.TrimSpace(numClientsInput)
+				numClients := 100
+				if numClientsInput != "" {
+					if nc, err := strconv.Atoi(numClientsInput); err == nil && nc > 0 {
+						numClients = nc
+					}
+				}
+
+				// Hotspot size
+				defaultHotspotSize := numClients / 5 // 20% of clients
+				if defaultHotspotSize < 1 {
+					defaultHotspotSize = 1
+				}
+				fmt.Printf("Hotspot size (number of hot clients, default: %d): ", defaultHotspotSize)
+				hotspotSizeInput, _ := reader.ReadString('\n')
+				hotspotSizeInput = strings.TrimSpace(hotspotSizeInput)
+				hotspotSize := defaultHotspotSize
+				if hotspotSizeInput != "" {
+					if hs, err := strconv.Atoi(hotspotSizeInput); err == nil && hs > 0 && hs <= numClients {
+						hotspotSize = hs
+					}
+				}
+
+				// Hotspot percentage (skewness)
+				fmt.Print("Hotspot percentage (0.0=uniform, 1.0=all hot, default: 0.5): ")
+				hotspotPercentInput, _ := reader.ReadString('\n')
+				hotspotPercentInput = strings.TrimSpace(hotspotPercentInput)
+				hotspotPercent := 0.5
+				if hotspotPercentInput != "" {
+					if hp, err := strconv.ParseFloat(hotspotPercentInput, 64); err == nil && hp >= 0 && hp <= 1 {
+						hotspotPercent = hp
+					}
+				}
+
+				// Output file
+				fmt.Print("Output CSV file path (default: data/load.csv): ")
+				outputInput, _ := reader.ReadString('\n')
+				outputInput = strings.TrimSpace(outputInput)
+				if outputInput != "" {
+					csvPath = outputInput
+				}
+
+				// Generate workload
+				fmt.Println("\nGenerating workload...")
+				config := benchmark.WorkloadConfig{
+					TotalTransactions: totalTransactions,
+					ReadOnlyPercent:   readOnlyPercent,
+					CrossShardPercent: crossShardPercent,
+					HotspotSize:       hotspotSize,
+					HotspotPercent:    hotspotPercent,
+					NumClients:        numClients,
+					NumShards:         numShards,
+					OutputFile:        csvPath,
+				}
+
+				if err := benchmark.GenerateWorkload(config); err != nil {
+					fmt.Printf("Failed to generate workload: %v\n", err)
+					continue
+				}
+
+				fmt.Printf("Workload generated successfully: %s\n", csvPath)
+				fmt.Printf("  - Total transactions: %d\n", totalTransactions)
+				fmt.Printf("  - Read-only: %d%%, Write: %d%%\n", readOnlyPercent, 100-readOnlyPercent)
+				fmt.Printf("  - Cross-shard: %d%%, Intra-shard: %d%%\n", crossShardPercent, 100-crossShardPercent)
+				fmt.Printf("  - Hotspot size: %d clients\n", hotspotSize)
+				fmt.Printf("  - Hotspot percentage: %.2f\n", hotspotPercent)
+			} else {
+				// Use existing workload
+				fmt.Print("Enter CSV file path (default: data/load.csv): ")
+				csvInput, _ := reader.ReadString('\n')
+				csvInput = strings.TrimSpace(csvInput)
+				if csvInput != "" {
+					csvPath = csvInput
+				}
+			}
+
+			// Test duration
+			fmt.Print("\nEnter test duration in seconds (default: 30): ")
+			durationInput, _ := reader.ReadString('\n')
+			durationInput = strings.TrimSpace(durationInput)
+			testDurationSecs := 30
+			if durationInput != "" {
+				if d, err := strconv.Atoi(durationInput); err == nil && d > 0 {
+					testDurationSecs = d
+				}
+			}
+
+			testDuration := time.Duration(testDurationSecs) * time.Second
+			fmt.Printf("\nStarting performance benchmark for %v...\n", testDuration)
+
+			// Run benchmark
+			results, err := benchmark.RunBenchmark(
+				csvPath,
+				nodes,
+				numShards,
+				nodesPerCluster,
+				testDuration,
+				listenerAddress,
+				listener,
+				nodeClients, // Pass existing clients
+				&connMu,     // Pass mutex for accessing clients
+			)
+
+			if err != nil {
+				fmt.Printf("Benchmark failed: %v\n", err)
+				continue
+			}
+
+			// Print results
+			benchmark.PrintResults(results)
 		default:
 			if err := CheckDBStateConsistency("logs", nodesPerCluster, numShards); err != nil {
 				log.Printf("Error checking DB state consistency: %v", err)

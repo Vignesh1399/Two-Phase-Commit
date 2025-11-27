@@ -344,7 +344,7 @@ func (s *PaxosServer) executePrepare(ctx context.Context, seq int64, msg *pb.Cli
 				}()
 			}
 
-			return "Prepare failed: Lock unavailable", true, nil
+			return "Prepare failed: Lock unavailable", false, nil
 		}
 
 		log.Printf("[Node: %s] Successfully acquired lock for %s during PREPARE", s.NodeId, targetClient)
@@ -368,6 +368,7 @@ func (s *PaxosServer) executePrepare(ctx context.Context, seq int64, msg *pb.Cli
 
 		if currentBalance < amount {
 			log.Printf("[Node %s] Transaction FAILED: Insufficient funds for %s", s.NodeId, targetClient)
+			go s.StartCoordinator(ctx, seq, msg)
 			return "Failure: Insufficient funds", true, nil
 		}
 
