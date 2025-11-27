@@ -368,7 +368,7 @@ func (s *PaxosServer) executePrepare(ctx context.Context, seq int64, msg *pb.Cli
 
 		if currentBalance < amount {
 			log.Printf("[Node %s] Transaction FAILED: Insufficient funds for %s", s.NodeId, targetClient)
-			return "Failure: Insufficient funds", false, nil
+			return "Failure: Insufficient funds", true, nil
 		}
 
 		// Record WAL
