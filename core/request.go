@@ -13,15 +13,19 @@ import (
 func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*emptypb.Empty, error) {
 	s.Mu.RLock()
 	if IsDead(s.State) {
+		// print err
+		log.Printf("[Node %s State is dead]", s.NodeId)
 		s.Mu.RUnlock()
 		return &emptypb.Empty{}, fmt.Errorf("node %s is dead, cannot process request", s.NodeId)
 	}
 	if s.State == Starting {
+		log.Printf("[Node %s State is starting]", s.NodeId)
 		s.Mu.RUnlock()
 		return &emptypb.Empty{}, fmt.Errorf("node starting")
 	}
 	if s.State != Leader {
 		nodeId := s.NodeId
+		log.Printf("[Node %s State is not leader]", s.NodeId)
 		s.Mu.RUnlock()
 		return &emptypb.Empty{}, fmt.Errorf("%s not leader", nodeId)
 	}

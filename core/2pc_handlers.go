@@ -202,6 +202,7 @@ func (s *PaxosServer) TwoPCCommitRPC(ctx context.Context, req *pb.TwoPCCommit) (
 		s.Mu.RUnlock()
 		return &emptypb.Empty{}, fmt.Errorf("not leader")
 	}
+
 	s.Mu.RUnlock()
 
 	log.Printf("[Node: %s] Received TwoPCCommitRPC for transaction %s_%d", s.NodeId, req.ClientId, req.Timestamp)
@@ -240,6 +241,16 @@ func (s *PaxosServer) TwoPCCommitRPC(ctx context.Context, req *pb.TwoPCCommit) (
 	if prepareSeq == -1 {
 		s.Mu.Unlock()
 		return &emptypb.Empty{}, fmt.Errorf("PREPARE not found for transaction")
+	}
+
+	// Idempotency check: Check if COMMIT already executed for this transaction
+	commitKey := GetEntryKey(prepareSeq, pb.TwoPCPhase_COMMIT)
+	if state, exists := s.RequestState[commitKey]; exists && (state == Committed || state == Executed) {
+		s.Mu.Unlock()
+		log.Printf("[Node: %s] COMMIT already processed for seq %d (state: %v), sending ACK and skipping", s.NodeId, prepareSeq, state)
+		// Send ACK to coordinator even though we're skipping re-execution
+		go s.sendAckToCoordinator(req)
+		return &emptypb.Empty{}, nil
 	}
 
 	currentBallot := s.CurrentBallot
@@ -304,6 +315,16 @@ func (s *PaxosServer) TwoPCAbortRPC(ctx context.Context, req *pb.TwoPCAbort) (*e
 		return &emptypb.Empty{}, nil
 	}
 
+	// Idempotency check: Check if ABORT already executed for this transaction
+	abortKey := GetEntryKey(prepareSeq, pb.TwoPCPhase_ABORT)
+	if state, exists := s.RequestState[abortKey]; exists && (state == Committed || state == Executed) {
+		s.Mu.Unlock()
+		log.Printf("[Node: %s] ABORT already processed for seq %d (state: %v), sending ACK and skipping", s.NodeId, prepareSeq, state)
+		// Send ACK to coordinator even though we're skipping re-execution
+		go s.sendAckToCoordinator(req)
+		return &emptypb.Empty{}, nil
+	}
+
 	currentBallot := s.CurrentBallot
 	s.Mu.Unlock()
 
@@ -321,7 +342,68 @@ func (s *PaxosServer) TwoPCAbortRPC(ctx context.Context, req *pb.TwoPCAbort) (*e
 	return &emptypb.Empty{}, nil
 }
 
-// TwoPCAckRPC is called by Participant to Ack the Commit/Abort (optional, for cleanup)
+// TwoPCAckRPC is called by Participant to Ack the Commit/Abort
 func (s *PaxosServer) TwoPCAckRPC(ctx context.Context, req *pb.TwoPCAck) (*emptypb.Empty, error) {
+	log.Printf("[Node: %s] Received ACK for transaction %s_%d", s.NodeId, req.ClientId, req.Timestamp)
+
+	// Mark the transaction as acknowledged in coordinator state
+	s.CoordinatorStateMu.Lock()
+	stateKey := fmt.Sprintf("%d_%s", req.Timestamp, req.ClientId)
+	if state, ok := s.CoordinatorState[stateKey]; ok {
+		state.DecisionAcked = true
+		log.Printf("[Node: %s] Marked transaction %s as ACKed", s.NodeId, stateKey)
+	}
+	s.CoordinatorStateMu.Unlock()
+
 	return &emptypb.Empty{}, nil
+}
+
+// sendAckToCoordinator sends ACK to the coordinator shard
+func (s *PaxosServer) sendAckToCoordinator(req interface{}) {
+	var tx *pb.Transaction
+	var timestamp int64
+	var clientId string
+
+	// Extract transaction details from COMMIT, ABORT, or ClientRequest
+	switch r := req.(type) {
+	case *pb.TwoPCCommit:
+		tx = r.Transaction
+		timestamp = r.Timestamp
+		clientId = r.ClientId
+	case *pb.TwoPCAbort:
+		tx = r.Transaction
+		timestamp = r.Timestamp
+		clientId = r.ClientId
+	case *pb.ClientRequest:
+		tx = r.Transaction
+		timestamp = r.Timestamp
+		clientId = r.ClientId
+	default:
+		log.Printf("[Node: %s] sendAckToCoordinator called with unsupported type: %T", s.NodeId, req)
+		return
+	}
+
+	fromClient := tx.GetFromClientId()
+	coordinatorShard := s.GetShardID(fromClient)
+	coordinatorNodes := GetClusterPorts(coordinatorShard, s.NodesPerCluster, s.NumShards)
+
+	ackMsg := &pb.TwoPCAck{
+		Transaction:    tx,
+		Timestamp:      timestamp,
+		ClientId:       clientId,
+		SequenceNumber: 0, // Not used
+		Success:        true,
+	}
+
+	for _, nodeAddr := range coordinatorNodes {
+		if client, ok := s.ClusterConnections[nodeAddr]; ok {
+			_, err := client.TwoPCAckRPC(context.Background(), ackMsg)
+			if err == nil {
+				log.Printf("[Node: %s] Sent ACK to coordinator node %s", s.NodeId, nodeAddr)
+				return
+			}
+		}
+	}
+
+	log.Printf("[Node: %s] Failed to send ACK to any coordinator node", s.NodeId)
 }

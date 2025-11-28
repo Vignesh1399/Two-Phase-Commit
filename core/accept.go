@@ -115,11 +115,15 @@ func (s *PaxosServer) AcceptReply(ctx context.Context, accepted *pb.Accepted) (*
 			if isCoordinator {
 				// We're coordinator, send COMMIT to participant
 				go s.sendCommitToParticipant(msg)
+			} else {
+				go s.sendAckToCoordinator(msg)
 			}
 		case pb.TwoPCPhase_ABORT:
 			if isCoordinator {
 				// We're coordinator, send ABORT to participant
 				go s.sendAbortToParticipant(msg)
+			} else {
+				go s.sendAckToCoordinator(msg)
 			}
 		}
 

@@ -746,6 +746,18 @@ func examineNodes(nodes []string) {
 			fmt.Printf("PrintBalance(%s): %s\n", clientInput, strings.Join(balances, ", "))
 		case "9":
 			// Performance Benchmark
+			utils.CallResetState(nodes)
+
+			// Ensure connections to all nodes exist (especially important if some nodes
+			// were in dead state initially and didn't have connections established)
+			log.Println("Ensuring connections to all nodes after reset...")
+			for _, nodeAddr := range nodes {
+				_, err := getPaxosClientForNode(nodeAddr)
+				if err != nil {
+					log.Printf("Warning: Could not connect to %s: %v", nodeAddr, err)
+				}
+			}
+
 			fmt.Println("\n=== Performance Benchmark Configuration ===")
 
 			// Ask if user wants to generate new workload

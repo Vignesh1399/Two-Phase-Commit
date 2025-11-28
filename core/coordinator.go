@@ -96,10 +96,9 @@ func (s *PaxosServer) runCoordinatorLogic(seq int64, msg *pb.ClientRequest) {
 		s.proposeAbort(seq, msg, "Timeout")
 	}
 
-	// Cleanup
-	s.CoordinatorStateMu.Lock()
-	delete(s.CoordinatorState, stateKey)
-	s.CoordinatorStateMu.Unlock()
+	// NOTE: Do NOT delete CoordinatorState here!
+	// The state is needed by sendCommitToParticipant/sendAbortToParticipant
+	// to check for ACK. It will be cleaned up after ACK is received.
 }
 
 func (s *PaxosServer) proposeCommit(seq int64, msg *pb.ClientRequest) {
@@ -118,9 +117,6 @@ func (s *PaxosServer) proposeCommit(seq int64, msg *pb.ClientRequest) {
 
 	log.Printf("[Node: %s] Coordinator proposing COMMIT for seq %d", s.NodeId, seq)
 	s.BroadcastAccept(context.Background(), acceptReq)
-
-	// Also notify Participant
-	go s.sendCommitToParticipant(msg)
 }
 
 func (s *PaxosServer) proposeAbort(seq int64, msg *pb.ClientRequest, reason string) {
@@ -141,9 +137,6 @@ func (s *PaxosServer) proposeAbort(seq int64, msg *pb.ClientRequest, reason stri
 
 	log.Printf("[Node: %s] Coordinator proposing ABORT for seq %d", s.NodeId, seq)
 	s.BroadcastAccept(context.Background(), acceptReq)
-
-	// Also notify Participant
-	go s.sendAbortToParticipant(msg)
 }
 
 func (s *PaxosServer) sendCommitToParticipant(msg *pb.ClientRequest) {
@@ -158,17 +151,38 @@ func (s *PaxosServer) sendCommitToParticipant(msg *pb.ClientRequest) {
 		ClientId:    msg.GetClientId(),
 	}
 
-	for _, nodeAddr := range participantNodes {
-		if client, ok := s.ClusterConnections[nodeAddr]; ok {
-			_, err := client.TwoPCCommitRPC(context.Background(), commitMsg)
-			if err == nil {
-				log.Printf("[Node: %s] Sent COMMIT to participant node %s", s.NodeId, nodeAddr)
-				return
+	// Retry until ACK is received
+	stateKey := fmt.Sprintf("%d_%s", msg.GetTimestamp(), msg.GetClientId())
+	for {
+		// Check if ACK received
+		s.CoordinatorStateMu.RLock()
+		state, ok := s.CoordinatorState[stateKey]
+		if ok && state.DecisionAcked {
+			s.CoordinatorStateMu.RUnlock()
+			log.Printf("[Node: %s] ACK received for COMMIT, stopping retry", s.NodeId)
+
+			// Cleanup coordinator state now that ACK is received
+			s.CoordinatorStateMu.Lock()
+			delete(s.CoordinatorState, stateKey)
+			s.CoordinatorStateMu.Unlock()
+			return
+		}
+		s.CoordinatorStateMu.RUnlock()
+
+		// Send COMMIT to participant
+		for _, nodeAddr := range participantNodes {
+			if client, ok := s.ClusterConnections[nodeAddr]; ok {
+				_, err := client.TwoPCCommitRPC(context.Background(), commitMsg)
+				if err == nil {
+					log.Printf("[Node: %s] Sent COMMIT to participant node %s", s.NodeId, nodeAddr)
+					break
+				}
 			}
 		}
-	}
 
-	log.Printf("[Node: %s] Failed to send COMMIT to any participant node", s.NodeId)
+		// Wait before retry
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 func (s *PaxosServer) sendAbortToParticipant(msg *pb.ClientRequest) {
@@ -183,15 +197,36 @@ func (s *PaxosServer) sendAbortToParticipant(msg *pb.ClientRequest) {
 		ClientId:    msg.GetClientId(),
 	}
 
-	for _, nodeAddr := range participantNodes {
-		if client, ok := s.ClusterConnections[nodeAddr]; ok {
-			_, err := client.TwoPCAbortRPC(context.Background(), abortMsg)
-			if err == nil {
-				log.Printf("[Node: %s] Sent ABORT to participant node %s", s.NodeId, nodeAddr)
-				return
+	// Retry until ACK is received
+	stateKey := fmt.Sprintf("%d_%s", msg.GetTimestamp(), msg.GetClientId())
+	for {
+		// Check if ACK received
+		s.CoordinatorStateMu.RLock()
+		state, ok := s.CoordinatorState[stateKey]
+		if ok && state.DecisionAcked {
+			s.CoordinatorStateMu.RUnlock()
+			log.Printf("[Node: %s] ACK received for ABORT, stopping retry", s.NodeId)
+
+			// Cleanup coordinator state now that ACK is received
+			s.CoordinatorStateMu.Lock()
+			delete(s.CoordinatorState, stateKey)
+			s.CoordinatorStateMu.Unlock()
+			return
+		}
+		s.CoordinatorStateMu.RUnlock()
+
+		// Send ABORT to participant
+		for _, nodeAddr := range participantNodes {
+			if client, ok := s.ClusterConnections[nodeAddr]; ok {
+				_, err := client.TwoPCAbortRPC(context.Background(), abortMsg)
+				if err == nil {
+					log.Printf("[Node: %s] Sent ABORT to participant node %s", s.NodeId, nodeAddr)
+					break
+				}
 			}
 		}
-	}
 
-	log.Printf("[Node: %s] Failed to send ABORT to any participant node", s.NodeId)
+		// Wait before retry
+		time.Sleep(5 * time.Millisecond)
+	}
 }

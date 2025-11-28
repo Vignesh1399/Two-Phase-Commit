@@ -258,7 +258,7 @@ func RunBenchmark(
 				txErr = fmt.Errorf("no client for %s", leaderAddr)
 				listener.Deregister(tx.FromID, timestamp)
 			} else {
-				requestCtx, requestCancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+				requestCtx, requestCancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
 
 				request := &pb.ClientRequest{
 					Transaction: &pb.Transaction{
@@ -279,25 +279,20 @@ func RunBenchmark(
 					log.Printf("[ERROR] Request failed to send: %v", txErr)
 					listener.Deregister(tx.FromID, timestamp)
 				} else {
-					// Request sent successfully, now wait for the actual result from listener
-					// Use a longer timeout for waiting on the reply
-					replyCtx, replyCancel := context.WithTimeout(context.Background(), 1*time.Second)
 					select {
 					case reply := <-replyCh:
 						// Got reply from listener - this is the actual transaction result
 						txSuccess = reply.GetResult() || reply.GetValue() == "Failure: Insufficient funds"
 						if !txSuccess {
-							log.Printf("[WARN] Transaction marked as failed by server")
+							//log.Printf("[WARN] Transaction marked as failed by server")
 							txErr = fmt.Errorf("transaction failed")
 						}
 						// Update shard leader information from the reply
 						updateShardLeaderFromReply(reply, numShards, nodesPerCluster)
-					case <-replyCtx.Done():
-						// Timeout waiting for reply
-						log.Printf("[ERROR] Timeout waiting for reply after 1 seconds for ClientID=%s, Timestamp=%d", tx.FromID, timestamp)
-						txErr = fmt.Errorf("timeout waiting for transaction result")
+					case <-testCtx.Done():
+						// log.Printf("Test duration expired, stopping new transaction submissions...")
+						return
 					}
-					replyCancel()
 					listener.Deregister(tx.FromID, timestamp)
 				}
 			}

@@ -141,6 +141,7 @@ type TwoPCCoordinatorState struct {
 	CommitPhase      bool      // true if commit phase Paxos completed
 	ParticipantReady bool      // true if participant sent PREPARED
 	Aborted          bool      // true if transaction was aborted
+	DecisionAcked    bool      // true if participant acknowledged COMMIT/ABORT
 	PreparedChan     chan bool // Channel to receive PREPARED/ABORT response (async)
 }
 

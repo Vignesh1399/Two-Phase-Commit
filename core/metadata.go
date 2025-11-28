@@ -186,7 +186,7 @@ func (s *PaxosServer) ResetState(ctx context.Context, request *pb.ResetStateRequ
 	// Reset Paxos state variables (keep connection-related objects unchanged)
 	s.CurrentBallot = nil
 	s.Log = make([]string, 0)
-	s.State = Starting
+	s.State = Follower
 	s.LastPrepareReceived = time.Now()
 
 	// Reset Paxos data structures
@@ -197,6 +197,16 @@ func (s *PaxosServer) ResetState(ctx context.Context, request *pb.ResetStateRequ
 	s.LastExecSeq = 0
 	s.Pending = make(map[string]*pb.AcceptLogEntry)
 	s.ExecutionMessage = make(map[string]string)
+
+	// Clear all Redis keys to ensure clean state
+	if s.RedisClient != nil {
+		err := s.RedisClient.FlushAll(ctx).Err()
+		if err != nil {
+			log.Printf("[Node: %s] Warning: Failed to flush Redis: %v", s.NodeId, err)
+		} else {
+			log.Printf("[Node: %s] Successfully flushed all Redis keys", s.NodeId)
+		}
+	}
 
 	// Reset execution and voting maps
 	s.ExecWaiters = make(map[int64]chan ExecutionResult)

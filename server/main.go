@@ -156,10 +156,10 @@ func main() {
 	} else {
 		log.Printf("[Node: %s] Server initialized. Resetting election timer to start consensus lifecycle.\n", ps.NodeId)
 		time.Sleep(time.Second)
-		ps.CurrentBallot = &pb.BallotNum{
-			BallotSequenceNumber: 0,
-			ProcessId:            int64(*port)/100*100 + 1,
-		}
+		// ps.CurrentBallot = &pb.BallotNum{
+		// 	BallotSequenceNumber: 0,
+		// 	ProcessId:            int64(*port)/100*100 + 1,
+		// }
 		ps.ResetElectionTimer()
 	}
 
