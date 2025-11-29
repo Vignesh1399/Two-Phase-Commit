@@ -20,20 +20,27 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	Paxos_Request_FullMethodName        = "/Paxos/Request"
-	Paxos_Accept_FullMethodName         = "/Paxos/Accept"
-	Paxos_AcceptReply_FullMethodName    = "/Paxos/AcceptReply"
-	Paxos_Commit_FullMethodName         = "/Paxos/Commit"
-	Paxos_Prepare_FullMethodName        = "/Paxos/Prepare"
-	Paxos_PrepareReply_FullMethodName   = "/Paxos/PrepareReply"
-	Paxos_NewView_FullMethodName        = "/Paxos/NewView"
-	Paxos_HeartBeat_FullMethodName      = "/Paxos/HeartBeat"
-	Paxos_KillRessurrect_FullMethodName = "/Paxos/KillRessurrect"
-	Paxos_PrintDB_FullMethodName        = "/Paxos/PrintDB"
-	Paxos_PrintLog_FullMethodName       = "/Paxos/PrintLog"
-	Paxos_PrintStatus_FullMethodName    = "/Paxos/PrintStatus"
-	Paxos_PrintView_FullMethodName      = "/Paxos/PrintView"
-	Paxos_KillLeader_FullMethodName     = "/Paxos/KillLeader"
+	Paxos_Request_FullMethodName          = "/Paxos/Request"
+	Paxos_Accept_FullMethodName           = "/Paxos/Accept"
+	Paxos_AcceptReply_FullMethodName      = "/Paxos/AcceptReply"
+	Paxos_Commit_FullMethodName           = "/Paxos/Commit"
+	Paxos_Prepare_FullMethodName          = "/Paxos/Prepare"
+	Paxos_PrepareReply_FullMethodName     = "/Paxos/PrepareReply"
+	Paxos_NewView_FullMethodName          = "/Paxos/NewView"
+	Paxos_HeartBeat_FullMethodName        = "/Paxos/HeartBeat"
+	Paxos_KillRessurrect_FullMethodName   = "/Paxos/KillRessurrect"
+	Paxos_PrintDB_FullMethodName          = "/Paxos/PrintDB"
+	Paxos_PrintLog_FullMethodName         = "/Paxos/PrintLog"
+	Paxos_PrintStatus_FullMethodName      = "/Paxos/PrintStatus"
+	Paxos_PrintView_FullMethodName        = "/Paxos/PrintView"
+	Paxos_PrintBalance_FullMethodName     = "/Paxos/PrintBalance"
+	Paxos_KillLeader_FullMethodName       = "/Paxos/KillLeader"
+	Paxos_ResetState_FullMethodName       = "/Paxos/ResetState"
+	Paxos_TwoPCPrepareRPC_FullMethodName  = "/Paxos/TwoPCPrepareRPC"
+	Paxos_TwoPCPreparedRPC_FullMethodName = "/Paxos/TwoPCPreparedRPC"
+	Paxos_TwoPCCommitRPC_FullMethodName   = "/Paxos/TwoPCCommitRPC"
+	Paxos_TwoPCAbortRPC_FullMethodName    = "/Paxos/TwoPCAbortRPC"
+	Paxos_TwoPCAckRPC_FullMethodName      = "/Paxos/TwoPCAckRPC"
 )
 
 // PaxosClient is the client API for Paxos service.
@@ -47,13 +54,21 @@ type PaxosClient interface {
 	Prepare(ctx context.Context, in *PrepareRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	PrepareReply(ctx context.Context, in *Promise, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	NewView(ctx context.Context, in *NewViewRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
-	HeartBeat(ctx context.Context, in *HeartBeatRequest, opts ...grpc.CallOption) (*HeartBeatResponse, error)
+	HeartBeat(ctx context.Context, in *HeartBeatRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	KillRessurrect(ctx context.Context, in *KillRessurrectRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	PrintDB(ctx context.Context, in *PrintDBRequest, opts ...grpc.CallOption) (*PrintDBResponse, error)
 	PrintLog(ctx context.Context, in *PrintLogRequest, opts ...grpc.CallOption) (*PrintLogResponse, error)
 	PrintStatus(ctx context.Context, in *PrintStatusRequest, opts ...grpc.CallOption) (*PrintStatusResponse, error)
 	PrintView(ctx context.Context, in *PrintLogRequest, opts ...grpc.CallOption) (*PrintLogResponse, error)
+	PrintBalance(ctx context.Context, in *PrintBalanceRequest, opts ...grpc.CallOption) (*PrintBalanceResponse, error)
 	KillLeader(ctx context.Context, in *KillLeaderRequest, opts ...grpc.CallOption) (*KillLeaderResponse, error)
+	ResetState(ctx context.Context, in *ResetStateRequest, opts ...grpc.CallOption) (*ResetStateResponse, error)
+	// 2PC RPCs for cross-shard transactions
+	TwoPCPrepareRPC(ctx context.Context, in *TwoPCPrepare, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	TwoPCPreparedRPC(ctx context.Context, in *TwoPCPrepared, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	TwoPCCommitRPC(ctx context.Context, in *TwoPCCommit, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	TwoPCAbortRPC(ctx context.Context, in *TwoPCAbort, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	TwoPCAckRPC(ctx context.Context, in *TwoPCAck, opts ...grpc.CallOption) (*emptypb.Empty, error)
 }
 
 type paxosClient struct {
@@ -134,9 +149,9 @@ func (c *paxosClient) NewView(ctx context.Context, in *NewViewRequest, opts ...g
 	return out, nil
 }
 
-func (c *paxosClient) HeartBeat(ctx context.Context, in *HeartBeatRequest, opts ...grpc.CallOption) (*HeartBeatResponse, error) {
+func (c *paxosClient) HeartBeat(ctx context.Context, in *HeartBeatRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(HeartBeatResponse)
+	out := new(emptypb.Empty)
 	err := c.cc.Invoke(ctx, Paxos_HeartBeat_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
@@ -194,10 +209,80 @@ func (c *paxosClient) PrintView(ctx context.Context, in *PrintLogRequest, opts .
 	return out, nil
 }
 
+func (c *paxosClient) PrintBalance(ctx context.Context, in *PrintBalanceRequest, opts ...grpc.CallOption) (*PrintBalanceResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PrintBalanceResponse)
+	err := c.cc.Invoke(ctx, Paxos_PrintBalance_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *paxosClient) KillLeader(ctx context.Context, in *KillLeaderRequest, opts ...grpc.CallOption) (*KillLeaderResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(KillLeaderResponse)
 	err := c.cc.Invoke(ctx, Paxos_KillLeader_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *paxosClient) ResetState(ctx context.Context, in *ResetStateRequest, opts ...grpc.CallOption) (*ResetStateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ResetStateResponse)
+	err := c.cc.Invoke(ctx, Paxos_ResetState_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *paxosClient) TwoPCPrepareRPC(ctx context.Context, in *TwoPCPrepare, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, Paxos_TwoPCPrepareRPC_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *paxosClient) TwoPCPreparedRPC(ctx context.Context, in *TwoPCPrepared, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, Paxos_TwoPCPreparedRPC_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *paxosClient) TwoPCCommitRPC(ctx context.Context, in *TwoPCCommit, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, Paxos_TwoPCCommitRPC_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *paxosClient) TwoPCAbortRPC(ctx context.Context, in *TwoPCAbort, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, Paxos_TwoPCAbortRPC_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *paxosClient) TwoPCAckRPC(ctx context.Context, in *TwoPCAck, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, Paxos_TwoPCAckRPC_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -215,13 +300,21 @@ type PaxosServer interface {
 	Prepare(context.Context, *PrepareRequest) (*emptypb.Empty, error)
 	PrepareReply(context.Context, *Promise) (*emptypb.Empty, error)
 	NewView(context.Context, *NewViewRequest) (*emptypb.Empty, error)
-	HeartBeat(context.Context, *HeartBeatRequest) (*HeartBeatResponse, error)
+	HeartBeat(context.Context, *HeartBeatRequest) (*emptypb.Empty, error)
 	KillRessurrect(context.Context, *KillRessurrectRequest) (*emptypb.Empty, error)
 	PrintDB(context.Context, *PrintDBRequest) (*PrintDBResponse, error)
 	PrintLog(context.Context, *PrintLogRequest) (*PrintLogResponse, error)
 	PrintStatus(context.Context, *PrintStatusRequest) (*PrintStatusResponse, error)
 	PrintView(context.Context, *PrintLogRequest) (*PrintLogResponse, error)
+	PrintBalance(context.Context, *PrintBalanceRequest) (*PrintBalanceResponse, error)
 	KillLeader(context.Context, *KillLeaderRequest) (*KillLeaderResponse, error)
+	ResetState(context.Context, *ResetStateRequest) (*ResetStateResponse, error)
+	// 2PC RPCs for cross-shard transactions
+	TwoPCPrepareRPC(context.Context, *TwoPCPrepare) (*emptypb.Empty, error)
+	TwoPCPreparedRPC(context.Context, *TwoPCPrepared) (*emptypb.Empty, error)
+	TwoPCCommitRPC(context.Context, *TwoPCCommit) (*emptypb.Empty, error)
+	TwoPCAbortRPC(context.Context, *TwoPCAbort) (*emptypb.Empty, error)
+	TwoPCAckRPC(context.Context, *TwoPCAck) (*emptypb.Empty, error)
 	mustEmbedUnimplementedPaxosServer()
 }
 
@@ -253,7 +346,7 @@ func (UnimplementedPaxosServer) PrepareReply(context.Context, *Promise) (*emptyp
 func (UnimplementedPaxosServer) NewView(context.Context, *NewViewRequest) (*emptypb.Empty, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method NewView not implemented")
 }
-func (UnimplementedPaxosServer) HeartBeat(context.Context, *HeartBeatRequest) (*HeartBeatResponse, error) {
+func (UnimplementedPaxosServer) HeartBeat(context.Context, *HeartBeatRequest) (*emptypb.Empty, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method HeartBeat not implemented")
 }
 func (UnimplementedPaxosServer) KillRessurrect(context.Context, *KillRessurrectRequest) (*emptypb.Empty, error) {
@@ -271,8 +364,29 @@ func (UnimplementedPaxosServer) PrintStatus(context.Context, *PrintStatusRequest
 func (UnimplementedPaxosServer) PrintView(context.Context, *PrintLogRequest) (*PrintLogResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method PrintView not implemented")
 }
+func (UnimplementedPaxosServer) PrintBalance(context.Context, *PrintBalanceRequest) (*PrintBalanceResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method PrintBalance not implemented")
+}
 func (UnimplementedPaxosServer) KillLeader(context.Context, *KillLeaderRequest) (*KillLeaderResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method KillLeader not implemented")
+}
+func (UnimplementedPaxosServer) ResetState(context.Context, *ResetStateRequest) (*ResetStateResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ResetState not implemented")
+}
+func (UnimplementedPaxosServer) TwoPCPrepareRPC(context.Context, *TwoPCPrepare) (*emptypb.Empty, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method TwoPCPrepareRPC not implemented")
+}
+func (UnimplementedPaxosServer) TwoPCPreparedRPC(context.Context, *TwoPCPrepared) (*emptypb.Empty, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method TwoPCPreparedRPC not implemented")
+}
+func (UnimplementedPaxosServer) TwoPCCommitRPC(context.Context, *TwoPCCommit) (*emptypb.Empty, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method TwoPCCommitRPC not implemented")
+}
+func (UnimplementedPaxosServer) TwoPCAbortRPC(context.Context, *TwoPCAbort) (*emptypb.Empty, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method TwoPCAbortRPC not implemented")
+}
+func (UnimplementedPaxosServer) TwoPCAckRPC(context.Context, *TwoPCAck) (*emptypb.Empty, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method TwoPCAckRPC not implemented")
 }
 func (UnimplementedPaxosServer) mustEmbedUnimplementedPaxosServer() {}
 func (UnimplementedPaxosServer) testEmbeddedByValue()               {}
@@ -529,6 +643,24 @@ func _Paxos_PrintView_Handler(srv interface{}, ctx context.Context, dec func(int
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Paxos_PrintBalance_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PrintBalanceRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PaxosServer).PrintBalance(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Paxos_PrintBalance_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PaxosServer).PrintBalance(ctx, req.(*PrintBalanceRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Paxos_KillLeader_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(KillLeaderRequest)
 	if err := dec(in); err != nil {
@@ -543,6 +675,114 @@ func _Paxos_KillLeader_Handler(srv interface{}, ctx context.Context, dec func(in
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(PaxosServer).KillLeader(ctx, req.(*KillLeaderRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Paxos_ResetState_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ResetStateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PaxosServer).ResetState(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Paxos_ResetState_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PaxosServer).ResetState(ctx, req.(*ResetStateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Paxos_TwoPCPrepareRPC_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TwoPCPrepare)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PaxosServer).TwoPCPrepareRPC(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Paxos_TwoPCPrepareRPC_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PaxosServer).TwoPCPrepareRPC(ctx, req.(*TwoPCPrepare))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Paxos_TwoPCPreparedRPC_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TwoPCPrepared)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PaxosServer).TwoPCPreparedRPC(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Paxos_TwoPCPreparedRPC_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PaxosServer).TwoPCPreparedRPC(ctx, req.(*TwoPCPrepared))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Paxos_TwoPCCommitRPC_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TwoPCCommit)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PaxosServer).TwoPCCommitRPC(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Paxos_TwoPCCommitRPC_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PaxosServer).TwoPCCommitRPC(ctx, req.(*TwoPCCommit))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Paxos_TwoPCAbortRPC_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TwoPCAbort)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PaxosServer).TwoPCAbortRPC(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Paxos_TwoPCAbortRPC_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PaxosServer).TwoPCAbortRPC(ctx, req.(*TwoPCAbort))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Paxos_TwoPCAckRPC_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TwoPCAck)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PaxosServer).TwoPCAckRPC(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Paxos_TwoPCAckRPC_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PaxosServer).TwoPCAckRPC(ctx, req.(*TwoPCAck))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -607,8 +847,36 @@ var Paxos_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _Paxos_PrintView_Handler,
 		},
 		{
+			MethodName: "PrintBalance",
+			Handler:    _Paxos_PrintBalance_Handler,
+		},
+		{
 			MethodName: "KillLeader",
 			Handler:    _Paxos_KillLeader_Handler,
+		},
+		{
+			MethodName: "ResetState",
+			Handler:    _Paxos_ResetState_Handler,
+		},
+		{
+			MethodName: "TwoPCPrepareRPC",
+			Handler:    _Paxos_TwoPCPrepareRPC_Handler,
+		},
+		{
+			MethodName: "TwoPCPreparedRPC",
+			Handler:    _Paxos_TwoPCPreparedRPC_Handler,
+		},
+		{
+			MethodName: "TwoPCCommitRPC",
+			Handler:    _Paxos_TwoPCCommitRPC_Handler,
+		},
+		{
+			MethodName: "TwoPCAbortRPC",
+			Handler:    _Paxos_TwoPCAbortRPC_Handler,
+		},
+		{
+			MethodName: "TwoPCAckRPC",
+			Handler:    _Paxos_TwoPCAckRPC_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

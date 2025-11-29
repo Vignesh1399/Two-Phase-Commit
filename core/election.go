@@ -7,6 +7,8 @@ import (
 	"math/rand"
 	pb "paxos/proto"
 	"time"
+
+	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 var tp = time.Duration(50) * time.Millisecond
@@ -93,13 +95,13 @@ func (s *PaxosServer) BecomeLeader() {
 	//go s.startHearBeat()
 }
 
-func (s *PaxosServer) HeartBeat(ctx context.Context, request *pb.HeartBeatRequest) (*pb.HeartBeatResponse, error) {
+func (s *PaxosServer) HeartBeat(ctx context.Context, request *pb.HeartBeatRequest) (*emptypb.Empty, error) {
 	//log.Printf("[Node %s] HearBeat received from leader\n", s.NodeId)
 	//s.ElectionTimer.Stop()
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 	if IsDead(s.State) {
-		return &pb.HeartBeatResponse{}, fmt.Errorf("node %s is dead, cannot process request", s.NodeId)
+		return &emptypb.Empty{}, fmt.Errorf("node %s is dead, cannot process request", s.NodeId)
 	}
 
 	if s.State == Candidate || s.State == Leader {
@@ -108,7 +110,7 @@ func (s *PaxosServer) HeartBeat(ctx context.Context, request *pb.HeartBeatReques
 
 	s.ResetElectionTimer()
 	s.LastPrepareReceived = time.Now()
-	return &pb.HeartBeatResponse{}, nil
+	return &emptypb.Empty{}, nil
 }
 
 func (s *PaxosServer) startHearBeat() {

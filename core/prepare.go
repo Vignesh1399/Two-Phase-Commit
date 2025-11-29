@@ -80,12 +80,13 @@ func (s *PaxosServer) PrepareReply(ctx context.Context, promise *pb.Promise) (*e
 	s.PreparePromises[ballotSeq] = append(s.PreparePromises[ballotSeq], promise)
 
 	for _, entry := range promise.GetAcceptLog() {
-		if existing, ok := s.AllAcceptedEntries[entry.GetAcceptSeq()]; ok {
+		key := GetEntryKey(entry.GetAcceptSeq(), entry.GetPhase())
+		if existing, ok := s.AllAcceptedEntries[key]; ok {
 			if entry.GetAcceptNum().GetBallotSequenceNumber() > existing.GetAcceptNum().GetBallotSequenceNumber() {
-				s.AllAcceptedEntries[entry.GetAcceptSeq()] = entry
+				s.AllAcceptedEntries[key] = entry
 			}
 		} else {
-			s.AllAcceptedEntries[entry.GetAcceptSeq()] = entry
+			s.AllAcceptedEntries[key] = entry
 		}
 		if entry.GetAcceptSeq() > s.HighAcceptedSequenceNumber {
 			s.HighAcceptedSequenceNumber = entry.GetAcceptSeq()

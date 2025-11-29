@@ -30,11 +30,13 @@ func (s *PaxosServer) Accept(ctx context.Context, request *pb.AcceptRequest) (*e
 		AcceptNum: request.GetBallotNumber(),
 		AcceptVal: request.GetMessage(),
 		AcceptSeq: request.GetSequenceNumber(),
+		Phase:     request.GetPhase(),
 	}
 
 	log.Printf("Accepted proposal for seq %d with ballot %v\n", request.GetSequenceNumber(), request.GetBallotNumber())
 
-	s.AllAcceptedEntries[entry.AcceptSeq] = entry
+	key := GetEntryKey(entry.AcceptSeq, entry.Phase)
+	s.AllAcceptedEntries[key] = entry
 	if entry.AcceptSeq > s.HighAcceptedSequenceNumber {
 		s.HighAcceptedSequenceNumber = entry.AcceptSeq
 	}
@@ -44,6 +46,7 @@ func (s *PaxosServer) Accept(ctx context.Context, request *pb.AcceptRequest) (*e
 		SequenceNumber: request.GetSequenceNumber(),
 		Message:        request.GetMessage(),
 		NodeId:         s.NodeId,
+		Phase:          request.GetPhase(),
 	}
 	go s.sendAcceptReply(request.GetNodeId(), accepted)
 
@@ -62,39 +65,66 @@ func (s *PaxosServer) AcceptReply(ctx context.Context, accepted *pb.Accepted) (*
 		return &emptypb.Empty{}, nil
 	}
 
-	if s.State != Leader {
-		log.Printf("[Node: %s] Not a leader, ignoring accept reply\n", s.NodeId)
-		return &emptypb.Empty{}, nil
-	}
-
 	seq := accepted.GetSequenceNumber()
-	if s.RequestState[seq] == Committed || s.RequestState[seq] == Executed {
+	phase := accepted.GetPhase()
+	key := GetEntryKey(seq, phase)
+
+	if s.RequestState[key] == Committed || s.RequestState[key] == Executed {
 		return &emptypb.Empty{}, nil
 	}
 
 	if s.AcceptVotes == nil {
-		s.AcceptVotes = make(map[int64]map[string]bool)
+		s.AcceptVotes = make(map[string]map[string]bool)
 	}
-	if s.AcceptVotes[seq] == nil {
-		s.AcceptVotes[seq] = make(map[string]bool)
+	if s.AcceptVotes[key] == nil {
+		s.AcceptVotes[key] = make(map[string]bool)
 	}
 
-	s.AcceptVotes[seq][accepted.GetNodeId()] = true
-	voteCount := len(s.AcceptVotes[seq])
+	s.AcceptVotes[key][accepted.GetNodeId()] = true
+	voteCount := len(s.AcceptVotes[key])
 	quorum := len(s.Peers)/2 + 1
 
 	if voteCount >= quorum {
-		log.Printf("[Node: %s] Quorum reached for seq %d. Committing.", s.NodeId, seq)
-		s.RequestState[seq] = Committed
+		log.Printf("[Node: %s] Quorum reached for seq %d phase %v. Committing.", s.NodeId, seq, phase)
+		s.RequestState[key] = Committed
 
 		// Broadcast Commit
 		commitReq := &pb.CommitRequest{
 			BallotNumber:   s.CurrentBallot,
 			SequenceNumber: seq,
 			Message:        accepted.GetMessage(),
+			Phase:          accepted.GetPhase(),
 		}
 		for _, peerAddr := range s.Peers {
 			go s.sendCommit(context.Background(), peerAddr, commitReq)
+		}
+
+		// After quorum, send notifications to coordinator/participant based on phase
+		msg := accepted.GetMessage()
+		tx := msg.GetTransaction()
+		fromClient := tx.GetFromClientId()
+
+		myShard := s.GetNodeShardID(int(s.Port))
+		fromShard := s.GetShardID(fromClient)
+
+		// Determine if we're coordinator or participant
+		isCoordinator := fromShard == myShard
+
+		switch phase {
+		case pb.TwoPCPhase_COMMIT:
+			if isCoordinator {
+				// We're coordinator, send COMMIT to participant
+				go s.sendCommitToParticipant(msg)
+			} else {
+				go s.sendAckToCoordinator(msg)
+			}
+		case pb.TwoPCPhase_ABORT:
+			if isCoordinator {
+				// We're coordinator, send ABORT to participant
+				go s.sendAbortToParticipant(msg)
+			} else {
+				go s.sendAckToCoordinator(msg)
+			}
 		}
 
 		s.Mu.Unlock()
@@ -108,13 +138,26 @@ func (s *PaxosServer) AcceptReply(ctx context.Context, accepted *pb.Accepted) (*
 
 func (s *PaxosServer) BroadcastAccept(ctx context.Context, request *pb.AcceptRequest) {
 	s.Mu.Lock()
+
+	// No need to reset state anymore as we use unique keys for each phase
+	key := GetEntryKey(request.SequenceNumber, request.Phase)
+
 	if s.AcceptVotes == nil {
-		s.AcceptVotes = make(map[int64]map[string]bool)
+		s.AcceptVotes = make(map[string]map[string]bool)
 	}
-	if s.AcceptVotes[request.SequenceNumber] == nil {
-		s.AcceptVotes[request.SequenceNumber] = make(map[string]bool)
+	if s.AcceptVotes[key] == nil {
+		s.AcceptVotes[key] = make(map[string]bool)
 	}
-	s.AcceptVotes[request.SequenceNumber][s.NodeId] = true
+	s.AcceptVotes[key][s.NodeId] = true
+
+	// Update AllAcceptedEntries for self (Leader) so we have the latest state for NewView
+	s.AllAcceptedEntries[key] = &pb.AcceptLogEntry{
+		AcceptNum: request.BallotNumber,
+		AcceptSeq: request.SequenceNumber,
+		AcceptVal: request.Message,
+		Phase:     request.Phase,
+	}
+
 	s.Mu.Unlock()
 
 	for _, peerAddr := range s.Peers {

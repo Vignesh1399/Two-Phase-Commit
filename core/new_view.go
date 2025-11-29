@@ -19,17 +19,40 @@ func (s *PaxosServer) ProposeNewView() {
 	var newViewLog []*pb.AcceptLogEntry
 
 	if s.AcceptVotes == nil {
-		s.AcceptVotes = make(map[int64]map[string]bool)
+		s.AcceptVotes = make(map[string]map[string]bool)
 	}
 
 	for seq := int64(1); seq <= s.HighAcceptedSequenceNumber; seq++ {
-		var messageToPropose *pb.ClientRequest
-		entry, hasEntry := s.AllAcceptedEntries[seq]
-		if hasEntry {
-			messageToPropose = entry.GetAcceptVal()
-		} else {
+		foundAny := false
+
+		// Check for all phases in order of importance/lifecycle
+		phases := []pb.TwoPCPhase{pb.TwoPCPhase_INTRA_SHARD, pb.TwoPCPhase_PREPARE, pb.TwoPCPhase_COMMIT, pb.TwoPCPhase_ABORT}
+
+		for _, phase := range phases {
+			key := GetEntryKey(seq, phase)
+			entry, hasEntry := s.AllAcceptedEntries[key]
+
+			if hasEntry {
+				foundAny = true
+				s.RequestState[key] = Accepted
+
+				if s.AcceptVotes[key] == nil {
+					s.AcceptVotes[key] = make(map[string]bool)
+				}
+				s.AcceptVotes[key][s.NodeId] = true
+
+				newViewLog = append(newViewLog, &pb.AcceptLogEntry{
+					AcceptNum: s.CurrentBallot,
+					AcceptSeq: seq,
+					AcceptVal: entry.GetAcceptVal(),
+					Phase:     entry.GetPhase(),
+				})
+			}
+		}
+
+		if !foundAny {
 			log.Printf("[Node: %s] Found gap at sequence %d. Inserting No-Op.", s.NodeId, seq)
-			messageToPropose = &pb.ClientRequest{
+			messageToPropose := &pb.ClientRequest{
 				Transaction: &pb.Transaction{
 					FromClientId: "NO-OP",
 					ToClientId:   "NO-OP",
@@ -38,25 +61,32 @@ func (s *PaxosServer) ProposeNewView() {
 				Timestamp: time.Now().UnixNano(),
 				ClientId:  "NO-OP",
 			}
-			s.AllAcceptedEntries[seq] = &pb.AcceptLogEntry{
+
+			// Create NO-OP entry
+			phase := pb.TwoPCPhase_INTRA_SHARD
+			key := GetEntryKey(seq, phase)
+
+			entry := &pb.AcceptLogEntry{
 				AcceptNum: s.CurrentBallot,
 				AcceptVal: messageToPropose,
 				AcceptSeq: seq,
+				Phase:     phase,
 			}
+			s.AllAcceptedEntries[key] = entry
+
+			s.RequestState[key] = Accepted
+			if s.AcceptVotes[key] == nil {
+				s.AcceptVotes[key] = make(map[string]bool)
+			}
+			s.AcceptVotes[key][s.NodeId] = true
+
+			newViewLog = append(newViewLog, &pb.AcceptLogEntry{
+				AcceptNum: s.CurrentBallot,
+				AcceptSeq: seq,
+				AcceptVal: messageToPropose,
+				Phase:     phase,
+			})
 		}
-
-		s.RequestState[seq] = Accepted
-
-		if s.AcceptVotes[seq] == nil {
-			s.AcceptVotes[seq] = make(map[string]bool)
-		}
-		s.AcceptVotes[seq][s.NodeId] = true
-
-		newViewLog = append(newViewLog, &pb.AcceptLogEntry{
-			AcceptNum: s.CurrentBallot,
-			AcceptSeq: seq,
-			AcceptVal: messageToPropose,
-		})
 	}
 
 	if len(newViewLog) == 0 {
@@ -69,6 +99,11 @@ func (s *PaxosServer) ProposeNewView() {
 		AcceptLog:    newViewLog,
 		NodeId:       s.NodeId,
 	}
+
+	// Append to local logs (since we don't send NewView to self)
+	requestStr := fmt.Sprintf("%+v", newViewReq)
+	s.Log = append(s.Log, requestStr)
+	s.NewViewLog = append(s.NewViewLog, requestStr)
 
 	log.Printf("[Node: %s] NewView proposed. Waiting for Accepted messages from backups.", s.NodeId)
 	for _, peerAddr := range s.Peers {
@@ -114,10 +149,11 @@ func (s *PaxosServer) NewView(ctx context.Context, request *pb.NewViewRequest) (
 	leaderId := request.GetNodeId()
 
 	for _, acceptEntry := range request.GetAcceptLog() {
+		key := GetEntryKey(acceptEntry.GetAcceptSeq(), acceptEntry.GetPhase())
+		s.AllAcceptedEntries[key] = acceptEntry
 
-		s.AllAcceptedEntries[acceptEntry.GetAcceptSeq()] = acceptEntry
-		if state := s.RequestState[acceptEntry.GetAcceptSeq()]; state != Committed && state != Executed {
-			s.RequestState[acceptEntry.GetAcceptSeq()] = Accepted
+		if state := s.RequestState[key]; state != Committed && state != Executed {
+			s.RequestState[key] = Accepted
 		}
 		if acceptEntry.GetAcceptSeq() > s.HighAcceptedSequenceNumber {
 			s.HighAcceptedSequenceNumber = acceptEntry.GetAcceptSeq()
@@ -129,6 +165,7 @@ func (s *PaxosServer) NewView(ctx context.Context, request *pb.NewViewRequest) (
 			SequenceNumber: acceptEntry.GetAcceptSeq(),
 			Message:        acceptEntry.GetAcceptVal(),
 			NodeId:         s.NodeId,
+			Phase:          acceptEntry.GetPhase(),
 		}
 
 		go s.sendAcceptReply(leaderId, accepted)
