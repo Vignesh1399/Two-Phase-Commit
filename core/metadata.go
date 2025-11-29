@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	pb "paxos/proto"
+	"paxos/reshard"
 	"strconv"
 	"sync"
 	"time"
@@ -19,57 +20,43 @@ func (s *PaxosServer) PrintDB(ctx context.Context, request *pb.PrintDBRequest) (
 	shardId := s.GetNodeShardID(int(s.Port))
 	numShards := s.NumShards
 	redisClient := s.RedisClient
+	s.Mu.RUnlock()
 
 	if shardId == 0 || shardId > numShards {
 		return &pb.PrintDBResponse{DbState: "Unknown Shard"}, nil
 	}
 
-	// Distribute clients across shards using ceiling division
-	// Assuming clients are numbered 1-9000
-	totalClients := 9000
-	// Calculate ceiling: (totalClients + numShards - 1) / numShards
-	clientsPerShard := (totalClients + numShards - 1) / numShards
-	if clientsPerShard == 0 {
-		clientsPerShard = 1
-	}
-
-	startId := (shardId-1)*clientsPerShard + 1
-	endId := shardId * clientsPerShard
-
-	// Last shard gets any remainder (clients beyond the evenly divided portion)
-	if shardId == numShards {
-		endId = totalClients
-	} else if endId > totalClients {
-		endId = totalClients
-	}
-
-	// Use a map to store results with client ID as key
+	// Find all clients that belong to this shard using resharded mapping
+	totalClients := reshard.GetConfig().TotalClients
 	type clientBalance struct {
 		id      int
 		balance string
 	}
-	resultChan := make(chan clientBalance, endId-startId+1)
+	resultChan := make(chan clientBalance, totalClients)
 	var wg sync.WaitGroup
 
-	// Spawn goroutines for each client ID
-	for i := startId; i <= endId; i++ {
-		wg.Add(1)
-		go func(clientId int) {
-			defer wg.Done()
-			clientKey := strconv.Itoa(clientId)
-			balanceStr, err := redisClient.Get(ctx, clientKey).Result()
+	// Check each client's shard assignment
+	for clientId := 1; clientId <= totalClients; clientId++ {
+		clientIdStr := strconv.Itoa(clientId)
+		// Use GetShardID which now uses resharded mapping
+		if s.GetShardID(clientIdStr) == shardId {
+			wg.Add(1)
+			go func(cid int, cidStr string) {
+				defer wg.Done()
+				balanceStr, err := redisClient.Get(ctx, cidStr).Result()
 
-			if err == redis.Nil {
-				resultChan <- clientBalance{id: clientId, balance: "10"}
-				return
-			}
-			if err != nil {
-				log.Printf("Error getting balance for client '%s': %v", clientKey, err)
-				resultChan <- clientBalance{id: clientId, balance: "ERROR"}
-				return
-			}
-			resultChan <- clientBalance{id: clientId, balance: balanceStr}
-		}(i)
+				if err == redis.Nil {
+					resultChan <- clientBalance{id: cid, balance: "10"}
+					return
+				}
+				if err != nil {
+					log.Printf("Error getting balance for client '%s': %v", cidStr, err)
+					resultChan <- clientBalance{id: cid, balance: "ERROR"}
+					return
+				}
+				resultChan <- clientBalance{id: cid, balance: balanceStr}
+			}(clientId, clientIdStr)
+		}
 	}
 
 	// Wait for all goroutines to complete and close the channel
@@ -85,11 +72,11 @@ func (s *PaxosServer) PrintDB(ctx context.Context, request *pb.PrintDBRequest) (
 	}
 
 	// Build dbState string in order
-	s.Mu.RUnlock()
 	var dbState string
-	for i := startId; i <= endId; i++ {
-		if balance, ok := results[i]; ok {
-			clientKey := strconv.Itoa(i)
+	// Iterate through all clients in order to maintain sorted output
+	for clientId := 1; clientId <= totalClients; clientId++ {
+		if balance, ok := results[clientId]; ok {
+			clientKey := strconv.Itoa(clientId)
 			dbState += fmt.Sprintf("Client '%s': Balance = %s\n", clientKey, balance)
 		}
 	}

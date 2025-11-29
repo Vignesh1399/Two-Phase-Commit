@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"paxos/core"
 	pb "paxos/proto"
+	"paxos/reshard"
 	"paxos/utils"
 	"syscall"
 	"time"
@@ -27,6 +28,12 @@ var (
 
 func main() {
 	flag.Parse()
+
+	// Initialize resharding configuration
+	// Defaulting to 9000 clients, but using configured shards/nodes
+	reshard.InitializeConfig(9000, *numShards, *nodesPerCluster)
+	log.Printf("Resharding config initialized: TotalClients=9000, NumShards=%d, NodesPerCluster=%d", *numShards, *nodesPerCluster)
+
 	lis, err := net.Listen("tcp", fmt.Sprintf(":%d", *port))
 	if err != nil {
 		log.Println("failed to listen: ", err)

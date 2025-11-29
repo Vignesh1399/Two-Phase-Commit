@@ -99,6 +99,9 @@ func TestGraphBuilding(t *testing.T) {
 }
 
 func TestCurrentPartition(t *testing.T) {
+	// Initialize config for testing
+	InitializeConfig(9000, 3, 3)
+
 	requests := []RequestRecord{
 		{FromClientID: "1", ToClientID: "2", Amount: 10, OpType: "TRANSFER"},
 		{FromClientID: "100", ToClientID: "3001", Amount: 20, OpType: "TRANSFER"},
@@ -119,6 +122,9 @@ func TestCurrentPartition(t *testing.T) {
 }
 
 func TestMappingSaveLoad(t *testing.T) {
+	// Initialize config for testing
+	InitializeConfig(9000, 3, 3)
+
 	testMappingFile := "test_shard_mapping.json"
 	defer os.Remove(testMappingFile)
 
@@ -208,6 +214,9 @@ func TestMetisGraphFormat(t *testing.T) {
 // TestUnknownClientsFallbackToRange tests that clients not in transaction history
 // retain their original range-based shard assignment
 func TestUnknownClientsFallbackToRange(t *testing.T) {
+	// Initialize config for testing
+	InitializeConfig(9000, 3, 3)
+
 	testMappingFile := "test_shard_fallback.json"
 	defer os.Remove(testMappingFile)
 
@@ -282,6 +291,9 @@ func TestUnknownClientsFallbackToRange(t *testing.T) {
 // TestIncrementalResharding tests that second resharding preserves first resharding's mappings
 // for clients not in the second transaction history
 func TestIncrementalResharding(t *testing.T) {
+	// Initialize config for testing
+	InitializeConfig(9000, 3, 3)
+
 	testMappingFile := "test_incremental_reshard.json"
 	defer os.Remove(testMappingFile)
 

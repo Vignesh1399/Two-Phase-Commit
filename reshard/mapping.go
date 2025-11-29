@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"sync"
 	"time"
 )
 
@@ -17,7 +18,14 @@ type ShardMapping struct {
 	TotalClients  int            `json:"total_clients,omitempty"`
 }
 
-var MappingFile = "data/shard_mapping.json"
+var (
+	MappingFile = "data/shard_mapping.json"
+
+	// Cache variables
+	cachedMapping *ShardMapping
+	mappingMu     sync.RWMutex
+	lastModTime   time.Time
+)
 
 // SaveMapping persists the shard mapping to a JSON file
 func SaveMapping(partition *Partition, numShards int) error {
@@ -43,15 +51,49 @@ func SaveMapping(partition *Partition, numShards int) error {
 
 // LoadMapping loads the shard mapping from the JSON file
 func LoadMapping() (*ShardMapping, error) {
-	data, err := os.ReadFile(MappingFile)
+	// Check file info first
+	info, err := os.Stat(MappingFile)
 	if err != nil {
 		if os.IsNotExist(err) {
 			// Return default range-based mapping
 			return &ShardMapping{
 				MappingType: "range",
-				NumShards:   3,
+				NumShards:   GetConfig().NumShards,
 			}, nil
 		}
+		return nil, fmt.Errorf("failed to stat mapping file: %v", err)
+	}
+
+	mappingMu.RLock()
+	// If cache is valid and file hasn't changed, return cache
+	if cachedMapping != nil && !info.ModTime().After(lastModTime) {
+		defer mappingMu.RUnlock()
+		return cachedMapping, nil
+	}
+	mappingMu.RUnlock()
+
+	mappingMu.Lock()
+	defer mappingMu.Unlock()
+
+	// Double check after acquiring write lock
+	info, err = os.Stat(MappingFile)
+	if err != nil {
+		if os.IsNotExist(err) {
+			cachedMapping = nil
+			return &ShardMapping{
+				MappingType: "range",
+				NumShards:   GetConfig().NumShards,
+			}, nil
+		}
+		return nil, fmt.Errorf("failed to stat mapping file: %v", err)
+	}
+
+	if cachedMapping != nil && !info.ModTime().After(lastModTime) {
+		return cachedMapping, nil
+	}
+
+	data, err := os.ReadFile(MappingFile)
+	if err != nil {
 		return nil, fmt.Errorf("failed to read mapping file: %v", err)
 	}
 
@@ -60,7 +102,10 @@ func LoadMapping() (*ShardMapping, error) {
 		return nil, fmt.Errorf("failed to unmarshal mapping: %v", err)
 	}
 
-	return &mapping, nil
+	cachedMapping = &mapping
+	lastModTime = info.ModTime()
+
+	return cachedMapping, nil
 }
 
 // GetShardForClient returns the shard ID for a given client
@@ -79,6 +124,9 @@ func LoadMapping() (*ShardMapping, error) {
 // for the entire client space.
 func GetShardForClient(clientID string, numShards int) int {
 	mapping, err := LoadMapping()
+	if err != nil {
+		fmt.Printf("Error loading mapping (falling back to range): %v\n", err)
+	}
 	if err != nil || mapping.MappingType == "range" {
 		// Fallback to range partitioning
 		return getRangeBasedShard(clientID, numShards)
@@ -101,7 +149,7 @@ func getRangeBasedShard(clientID string, numShards int) int {
 		return 1
 	}
 
-	totalClients := 9000
+	totalClients := getTotalClients()
 	clientsPerShard := (totalClients + numShards - 1) / numShards
 	if clientsPerShard == 0 {
 		clientsPerShard = 1

@@ -81,30 +81,8 @@ func initShardLeaders() {
 }
 
 func getShardID(clientID string) int {
-	id, err := strconv.Atoi(clientID)
-	if err != nil {
-		return 1
-	}
-	// Distribute clients across shards using ceiling division
-	// Assuming clients are numbered 1-9000
-	totalClients := 9000
-	// Calculate ceiling: (totalClients + numShards - 1) / numShards
-	clientsPerShard := (totalClients + numShards - 1) / numShards
-	if clientsPerShard == 0 {
-		clientsPerShard = 1
-	}
-
-	// Calculate which shard this client belongs to
-	shard := (id-1)/clientsPerShard + 1
-
-	// Ensure shard is within valid range
-	if shard > numShards {
-		shard = numShards
-	}
-	if shard < 1 {
-		shard = 1
-	}
-	return shard
+	// Use resharded mapping if available, otherwise falls back to range-based
+	return reshard.GetShardForClient(clientID, numShards)
 }
 
 func getLeaderForClient(clientID string) string {
@@ -907,6 +885,13 @@ func examineNodes(nodes []string) {
 			testDuration := time.Duration(testDurationSecs) * time.Second
 			fmt.Printf("\nStarting performance benchmark for %v...\n", testDuration)
 
+			// Pre-load shard mapping into cache
+			if _, err := reshard.LoadMapping(); err != nil {
+				log.Printf("Warning: Failed to pre-load shard mapping: %v", err)
+			} else {
+				log.Println("Shard mapping pre-loaded into cache")
+			}
+
 			// Run benchmark
 			results, err := benchmark.RunBenchmark(
 				csvPath,
@@ -1078,6 +1063,10 @@ func main() {
 
 	log.Printf("Using %d shards with %d nodes per cluster (total: %d nodes)", numShards, nodesPerCluster, numShards*nodesPerCluster)
 
+	// Initialize resharding configuration
+	// Defaulting to 9000 clients as per project spec, but this makes it configurable
+	reshard.InitializeConfig(9000, numShards, nodesPerCluster)
+
 	initShardLeaders()
 
 	listenerAddress = fmt.Sprintf("localhost:%d", *listenerPort)
@@ -1096,8 +1085,9 @@ func main() {
 	}()
 
 	clients := make(map[string]*Client)
-	// Initialize 9000 Clients
-	for i := 1; i <= 9000; i++ {
+	// Initialize Clients based on config
+	totalClients := reshard.GetConfig().TotalClients
+	for i := 1; i <= totalClients; i++ {
 		clientId := strconv.Itoa(i)
 		clients[clientId] = &Client{
 			id:      clientId,

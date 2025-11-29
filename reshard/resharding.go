@@ -254,7 +254,7 @@ func GetCurrentPartition(requests []RequestRecord, numShards int) *Partition {
 	}
 
 	// Calculate current shard assignments using range partitioning
-	totalClients := 9000
+	totalClients := getTotalClients()
 	clientsPerShard := (totalClients + numShards - 1) / numShards
 
 	for _, req := range requests {

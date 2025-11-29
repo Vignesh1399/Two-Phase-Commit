@@ -458,23 +458,6 @@ func PrintResults(results *BenchmarkResults) {
 }
 
 func getShardID(clientID string, numShards int) int {
-	id, err := strconv.Atoi(clientID)
-	if err != nil {
-		log.Printf("[WARN] Failed to parse clientID %s as int, defaulting to shard 1: %v", clientID, err)
-		return 1
-	}
-	totalClients := 9000
-	clientsPerShard := (totalClients + numShards - 1) / numShards
-	if clientsPerShard == 0 {
-		log.Printf("[WARN] clientsPerShard is 0, setting to 1")
-		clientsPerShard = 1
-	}
-	shard := (id-1)/clientsPerShard + 1
-	if shard > numShards {
-		shard = numShards
-	}
-	if shard < 1 {
-		shard = 1
-	}
-	return shard
+	// Use resharded mapping if available, otherwise falls back to range-based
+	return reshard.GetShardForClient(clientID, numShards)
 }
