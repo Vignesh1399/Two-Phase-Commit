@@ -11,6 +11,7 @@ import (
 	"os"
 	"paxos/benchmark"
 	"paxos/proto"
+	"paxos/reshard"
 	"paxos/utils"
 	"strconv"
 	"strings"
@@ -410,6 +411,14 @@ func (c *Client) SubmitTransaction(ctx context.Context, paxosClient proto.PaxosC
 	if err != nil {
 		return nil, fmt.Errorf("Client %s, failed to submit transaction: %w", c.id, err)
 	}
+
+	// Log transaction for resharding analysis
+	opTypeStr := "READ"
+	if tx.opType == proto.OpType_TRANSFER {
+		opTypeStr = "TRANSFER"
+	}
+	reshard.LogRequest(tx.fromId, tx.toId, tx.amount, opTypeStr)
+
 	select {
 	case reply := <-replyCh:
 		return reply, nil
@@ -608,6 +617,7 @@ func examineNodes(nodes []string) {
 		fmt.Println("7. Resurrect Node")
 		fmt.Println("8. PrintBalance")
 		fmt.Println("9. Performance")
+		fmt.Println("10. Reshard")
 		fmt.Print("> ")
 
 		input, _ := reader.ReadString('\n')
@@ -917,7 +927,84 @@ func examineNodes(nodes []string) {
 
 			// Print results
 			benchmark.PrintResults(results)
+		case "10":
+			// Resharding
+			fmt.Println("\n=== Resharding System ===")
+
+			// Ask for window size
+			fmt.Print("Enter number of recent transactions to analyze (default: 200): ")
+			windowInput, _ := reader.ReadString('\n')
+			windowInput = strings.TrimSpace(windowInput)
+			windowSize := 200
+			if windowInput != "" {
+				if w, err := strconv.Atoi(windowInput); err == nil && w > 0 {
+					windowSize = w
+				}
+			}
+
+			// Load recent transactions
+			fmt.Printf("Loading last %d transactions...\n", windowSize)
+			requests, err := reshard.LoadRecentRequests(windowSize)
+			if err != nil {
+				fmt.Printf("Failed to load transaction history: %v\n", err)
+				fmt.Println("Make sure you have run some transactions first!")
+				continue
+			}
+
+			if len(requests) == 0 {
+				fmt.Println("No transaction history found!")
+				fmt.Println("Run some transactions first (e.g., using Performance mode)")
+				continue
+			}
+
+			fmt.Printf("Loaded %d transactions\n", len(requests))
+
+			// Analyze current partitioning
+			fmt.Println("\nAnalyzing current (range-based) partitioning...")
+			currentPartition := reshard.GetCurrentPartition(requests, numShards)
+			reshard.PrintPartitionStats(currentPartition, "Current Partitioning (Range-Based)")
+
+			// Compute new partitioning using METIS
+			fmt.Println("\nComputing optimal partitioning using METIS...")
+			newPartition, err := reshard.ComputeShardMapping(requests, numShards)
+			if err != nil {
+				fmt.Printf("Failed to compute resharding: %v\n", err)
+				continue
+			}
+
+			reshard.PrintPartitionStats(newPartition, "Proposed Partitioning (METIS-Based)")
+
+			// Calculate improvement
+			if currentPartition.TotalTxns > 0 && newPartition.TotalTxns > 0 {
+				currentCrossPercent := float64(currentPartition.CrossShardTxns) * 100.0 / float64(currentPartition.TotalTxns)
+				newCrossPercent := float64(newPartition.CrossShardTxns) * 100.0 / float64(newPartition.TotalTxns)
+				improvement := currentCrossPercent - newCrossPercent
+				fmt.Printf("\nImprovement: %.2f%% reduction in cross-shard transactions\n", improvement)
+			}
+
+			// Ask for confirmation
+			fmt.Print("\nApply this resharding? (y/n): ")
+			confirmInput, _ := reader.ReadString('\n')
+			confirmInput = strings.TrimSpace(strings.ToLower(confirmInput))
+
+			if confirmInput == "y" || confirmInput == "yes" {
+				// Save the new mapping
+				if err := reshard.SaveMapping(newPartition, numShards); err != nil {
+					fmt.Printf("Failed to save mapping: %v\n", err)
+					continue
+				}
+
+				fmt.Println("\n✓ Resharding mapping saved successfully!")
+				fmt.Println("✓ New client-to-shard assignments are now active")
+				fmt.Println("\nNote: For data migration, you should:")
+				fmt.Println("  1. Stop all transactions")
+				fmt.Println("  2. Reset system state (option 5 - Exit does this)")
+				fmt.Println("  3. Restart with the new mapping")
+			} else {
+				fmt.Println("Resharding cancelled.")
+			}
 		default:
+
 			if err := CheckDBStateConsistency("logs", nodesPerCluster, numShards); err != nil {
 				log.Printf("Error checking DB state consistency: %v", err)
 				continue
@@ -1048,6 +1135,12 @@ func main() {
 	os.RemoveAll("logs")
 	os.Mkdir("logs", 0755)
 
+	// Initialize transaction tracker for resharding
+	if err := reshard.InitializeTracker(); err != nil {
+		log.Printf("Warning: Failed to initialize transaction tracker: %v", err)
+	}
+	defer reshard.CloseTracker()
+
 	utils.CallResetState(nodesPerCluster, numShards)
 
 	for _, transactionSet := range transactionSets {
@@ -1069,6 +1162,13 @@ func main() {
 			break
 		}
 	}
+
+	// Clear transaction history for next run
+	log.Println("Clearing transaction history...")
+	if err := reshard.ClearHistory(); err != nil {
+		log.Printf("Warning: Failed to clear transaction history: %v", err)
+	}
+
 	utils.CallCleanupScript(nodesPerCluster, numShards)
 	log.Println("Exiting...")
 }

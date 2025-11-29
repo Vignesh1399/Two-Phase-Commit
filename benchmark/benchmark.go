@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	pb "paxos/proto"
+	"paxos/reshard"
 	"strconv"
 	"strings"
 	"sync"
@@ -231,6 +232,11 @@ func RunBenchmark(
 
 	log.Printf("Loaded %d transactions from CSV", len(transactions))
 
+	// Initialize transaction tracker for resharding
+	if err := reshard.InitializeTracker(); err != nil {
+		log.Printf("Warning: Failed to initialize transaction tracker: %v", err)
+	}
+
 	// Initialize shard leaders
 	shardLeaders = make(map[int]string)
 	for shard := 1; shard <= numShards; shard++ {
@@ -319,6 +325,15 @@ func RunBenchmark(
 				}
 				_, txErr = client.Request(requestCtx, request)
 				requestCancel()
+
+				// Log transaction for resharding analysis
+				if txErr == nil {
+					opTypeStr := "READ"
+					if tx.OpType == pb.OpType_TRANSFER {
+						opTypeStr = "TRANSFER"
+					}
+					reshard.LogRequest(tx.FromID, tx.ToID, tx.Amount, opTypeStr)
+				}
 
 				if txErr != nil {
 					// Leader failed, try broadcasting to all nodes in the shard
