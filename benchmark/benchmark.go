@@ -157,6 +157,52 @@ type ResponseListener interface {
 	Deregister(clientId string, timestamp int64)
 }
 
+func broadcastToShard(
+	ctx context.Context,
+	request *pb.ClientRequest,
+	shardID int,
+	nodesPerCluster int,
+	nodeClients map[string]pb.PaxosClient,
+	connMu *sync.Mutex,
+) error {
+	basePort := 50100 + (shardID-1)*100
+	var wg sync.WaitGroup
+	var anySuccess int32
+
+	for i := 1; i <= nodesPerCluster; i++ {
+		port := basePort + i
+		addr := fmt.Sprintf("localhost:%d", port)
+
+		wg.Add(1)
+		go func(address string) {
+			defer wg.Done()
+			connMu.Lock()
+			client, ok := nodeClients[address]
+			connMu.Unlock()
+
+			if !ok {
+				return
+			}
+
+			// Use a short timeout for broadcast
+			reqCtx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+			defer cancel()
+
+			_, err := client.Request(reqCtx, request)
+			if err == nil {
+				atomic.StoreInt32(&anySuccess, 1)
+			}
+		}(addr)
+	}
+
+	wg.Wait()
+
+	if atomic.LoadInt32(&anySuccess) == 1 {
+		return nil
+	}
+	return fmt.Errorf("failed to broadcast to any node in shard %d", shardID)
+}
+
 // RunBenchmark executes a performance benchmark
 func RunBenchmark(
 	csvPath string,
@@ -273,6 +319,14 @@ func RunBenchmark(
 				}
 				_, txErr = client.Request(requestCtx, request)
 				requestCancel()
+
+				if txErr != nil {
+					// Leader failed, try broadcasting to all nodes in the shard
+					// log.Printf("[WARN] Leader request failed, broadcasting to shard %d: %v", shardID, txErr)
+					broadcastCtx, broadcastCancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+					txErr = broadcastToShard(broadcastCtx, request, shardID, nodesPerCluster, nodeClients, connMu)
+					broadcastCancel()
+				}
 
 				if txErr != nil {
 					// Request failed to send
