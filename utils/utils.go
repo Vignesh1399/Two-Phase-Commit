@@ -4,7 +4,10 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
+	"os/exec"
 	"sync"
+	"time"
 
 	pb "paxos/proto"
 
@@ -146,31 +149,35 @@ func CallKillLeader(nodes []string) {
 	}
 }
 
-func CallResetState(nodes []string) {
-	log.Println("Resetting state on all nodes...")
-	var wg sync.WaitGroup
-	for _, node := range nodes {
-		wg.Go(func() {
-			conn, err := Connect(node)
-			if err != nil {
-				log.Printf("Failed to connect to node %s: %v", node, err)
-				return
-			}
-			defer conn.Close()
+func CallResetState(nodesPerCluster, numShards int) {
+	log.Println("Restarting all servers...")
 
-			client := pb.NewPaxosClient(conn)
-			resp, err := client.ResetState(context.Background(), &pb.ResetStateRequest{})
-			if err != nil {
-				log.Printf("Error calling ResetState on node %s: %v", node, err)
-				return
-			}
-			if resp.GetSuccess() {
-				log.Printf("Successfully reset state on node (%s)", node)
-			} else {
-				log.Printf("Failed to reset state on node (%s)", node)
-			}
-		})
+	cmd := exec.Command("./reset.sh", fmt.Sprintf("%d", nodesPerCluster), fmt.Sprintf("%d", numShards))
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+
+	err := cmd.Run()
+	if err != nil {
+		log.Printf("Failed to restart servers: %v", err)
+		return
 	}
-	wg.Wait()
-	log.Println("State reset complete on all nodes")
+
+	log.Println("Servers restarted successfully. Waiting for them to initialize...")
+	time.Sleep(3 * time.Second) // Wait for servers to come up
+}
+
+func CallCleanupScript(nodesPerCluster, numShards int) {
+	log.Println("Cleaning up servers and docker containers...")
+
+	cmd := exec.Command("./cleanup.sh", fmt.Sprintf("%d", nodesPerCluster), fmt.Sprintf("%d", numShards))
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+
+	err := cmd.Run()
+	if err != nil {
+		log.Printf("Failed to cleanup: %v", err)
+		return
+	}
+
+	log.Println("Cleanup completed successfully.")
 }

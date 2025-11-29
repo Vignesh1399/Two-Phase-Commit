@@ -627,7 +627,7 @@ func examineNodes(nodes []string) {
 		case "4":
 			utils.CallPrintView(nodes)
 		case "5":
-			utils.CallResetState(nodes)
+			utils.CallResetState(nodesPerCluster, numShards)
 			return
 		case "6":
 			maxNode := numShards * nodesPerCluster
@@ -746,7 +746,7 @@ func examineNodes(nodes []string) {
 			fmt.Printf("PrintBalance(%s): %s\n", clientInput, strings.Join(balances, ", "))
 		case "9":
 			// Performance Benchmark
-			utils.CallResetState(nodes)
+			utils.CallResetState(nodesPerCluster, numShards)
 
 			// Ensure connections to all nodes exist (especially important if some nodes
 			// were in dead state initially and didn't have connections established)
@@ -1044,8 +1044,14 @@ func main() {
 	nodeClients = make(map[string]proto.PaxosClient)
 	defer closeAllConnections()
 
+	// clear logs folder
+	os.RemoveAll("logs")
+	os.Mkdir("logs", 0755)
+
+	utils.CallResetState(nodesPerCluster, numShards)
+
 	for _, transactionSet := range transactionSets {
-		fmt.Printf("Press 'y' to process Set %s, or 'n' to exit: ", transactionSet.id)
+		fmt.Printf("Press 'y' to process Set %s, or 'n' to exit, or 's' to skip: ", transactionSet.id)
 		scanner.Scan()
 		input := scanner.Text()
 		if strings.ToLower(input) == "y" {
@@ -1056,9 +1062,13 @@ func main() {
 			// Execute all commands in the set
 			executeCommands(transactionSet, clients)
 			examineNodes(nodes)
+		} else if strings.ToLower(input) == "s" {
+			log.Printf("Skipping Set %s\n", transactionSet.id)
+			continue
 		} else {
-			log.Println("Exiting...")
-			return
+			break
 		}
 	}
+	utils.CallCleanupScript(nodesPerCluster, numShards)
+	log.Println("Exiting...")
 }

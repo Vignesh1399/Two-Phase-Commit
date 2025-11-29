@@ -67,25 +67,9 @@ for cluster in $(seq 1 $S); do
     LOG_FILE="logs/${PORT}.txt"
     COMMAND="go run server/main.go --port=$PORT --redis_port=$REDIS --nodes=$N --shards=$S"
     echo "Launching Cluster $cluster Node $i: $COMMAND"
-    $COMMAND > "$LOG_FILE" 2>&1 &
+    nohup $COMMAND >> "$LOG_FILE" 2>&1 &
   done
 done
 
 TOTAL_NODES=$((N * S))
 echo "All $TOTAL_NODES nodes launched."
-read -p "Press [Enter] to stop and destroy all resources..."
-
-echo "Stopping Go server instances..."
-for cluster in $(seq 1 $S); do
-  base_port=$((50000 + cluster * 100))
-  for i in $(seq 1 $N); do
-    PORT_TO_KILL=$((base_port + i))
-    echo "Attempting to stop process on port $PORT_TO_KILL..."
-    kill -9 $(lsof -t -i:$PORT_TO_KILL) 2>/dev/null || true
-  done
-done
-
-echo "Stopping Docker..."
-docker-compose down
-
-echo "Cleanup complete."
