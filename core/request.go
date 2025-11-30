@@ -11,25 +11,29 @@ import (
 )
 
 func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*emptypb.Empty, error) {
-	s.Mu.RLock()
+	s.Mu.Lock()
 	if IsDead(s.State) {
 		// print err
 		log.Printf("[Node %s State is dead]", s.NodeId)
-		s.Mu.RUnlock()
+		s.Mu.Unlock()
 		return &emptypb.Empty{}, fmt.Errorf("node %s is dead, cannot process request", s.NodeId)
 	}
+
+	requestStr := fmt.Sprintf("%+v", request)
+	s.Log = append(s.Log, requestStr)
+
 	if s.State == Starting {
 		log.Printf("[Node %s State is starting]", s.NodeId)
-		s.Mu.RUnlock()
+		s.Mu.Unlock()
 		return &emptypb.Empty{}, fmt.Errorf("node starting")
 	}
 	if s.State != Leader {
 		nodeId := s.NodeId
 		log.Printf("[Node %s State is not leader]", s.NodeId)
-		s.Mu.RUnlock()
+		s.Mu.Unlock()
 		return &emptypb.Empty{}, fmt.Errorf("%s not leader", nodeId)
 	}
-	s.Mu.RUnlock()
+	s.Mu.Unlock()
 
 	tx := request.GetTransaction()
 	fromClient := tx.GetFromClientId()
@@ -86,9 +90,6 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 
 		// Initiate 2PC by proposing PREPARE phase
 		s.Mu.Lock()
-		requestStr := fmt.Sprintf("%+v", request)
-		s.Log = append(s.Log, requestStr)
-
 		s.HighAcceptedSequenceNumber++
 		currentSequence := s.HighAcceptedSequenceNumber
 		currentBallot := s.CurrentBallot
@@ -145,10 +146,6 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 	}
 
 	s.Mu.Lock()
-
-	requestStr := fmt.Sprintf("%+v", request)
-	s.Log = append(s.Log, requestStr)
-
 	s.HighAcceptedSequenceNumber++
 	currentSequence := s.HighAcceptedSequenceNumber
 	currentBallot := s.CurrentBallot

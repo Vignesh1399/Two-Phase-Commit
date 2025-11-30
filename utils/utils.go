@@ -50,22 +50,25 @@ func RemoveAllByValue(s []string, value string) []string {
 }
 
 func CallPrintLog(nodes []string) {
+	var wg sync.WaitGroup
 	for _, node := range nodes {
-		conn, err := Connect(node)
-		if err != nil {
-			//log.Printf("Failed to connect to node %s: %v", node, err)
-			continue
-		}
-		defer conn.Close()
-
-		client := pb.NewPaxosClient(conn)
-		resp, err := client.PrintLog(context.Background(), &pb.PrintLogRequest{})
-		if err != nil {
-			//log.Printf("Error calling PrintLog on node %s: %v", node, err)
-			continue
-		}
-		log.Printf("Log from node (%s):\n%s", node, resp.GetLog())
+		wg.Go(func() {
+			conn, err := Connect(node)
+			if err != nil {
+				//log.Printf("Failed to connect to node %s: %v", node, err)
+				return
+			}
+			defer conn.Close()
+			client := pb.NewPaxosClient(conn)
+			resp, err := client.PrintLog(context.Background(), &pb.PrintLogRequest{})
+			if err != nil {
+				//log.Printf("Error calling PrintLog on node %s: %v", node, err)
+				return
+			}
+			log.Printf("Log from node (%s):\n%s", node, resp.GetLog())
+		})
 	}
+	wg.Wait()
 }
 
 func CallPrintStatus(nodes []string, seq int64) {
@@ -88,22 +91,25 @@ func CallPrintStatus(nodes []string, seq int64) {
 }
 
 func CallPrintView(nodes []string) {
+	var wg sync.WaitGroup
 	for _, node := range nodes {
-		conn, err := Connect(node)
-		if err != nil {
-			//log.Printf("Failed to connect to node %s: %v", node, err)
-			continue
-		}
-		defer conn.Close()
-
-		client := pb.NewPaxosClient(conn)
-		resp, err := client.PrintView(context.Background(), &pb.PrintLogRequest{})
-		if err != nil {
-			//log.Printf("Error calling PrintLog on node %s: %v", node, err)
-			continue
-		}
-		log.Printf("View from node (%s):\n%s", node, resp.GetLog())
+		wg.Go(func() {
+			conn, err := Connect(node)
+			if err != nil {
+				//log.Printf("Failed to connect to node %s: %v", node, err)
+				return
+			}
+			defer conn.Close()
+			client := pb.NewPaxosClient(conn)
+			resp, err := client.PrintView(context.Background(), &pb.PrintLogRequest{})
+			if err != nil {
+				//log.Printf("Error calling PrintView on node %s: %v", node, err)
+				return
+			}
+			log.Printf("View from node (%s):\n%s", node, resp.GetLog())
+		})
 	}
+	wg.Wait()
 }
 
 func CallPrintDB(nodes []string) {

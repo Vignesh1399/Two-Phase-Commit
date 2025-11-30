@@ -19,6 +19,11 @@ func (s *PaxosServer) TwoPCPrepareRPC(ctx context.Context, req *pb.TwoPCPrepare)
 	}
 	s.Mu.RUnlock()
 
+	s.Mu.Lock()
+	requestStr := fmt.Sprintf("%+v", req)
+	s.Log = append(s.Log, requestStr)
+	s.Mu.Unlock()
+
 	log.Printf("[Node: %s] Received TwoPCPrepareRPC for transaction %s_%d", s.NodeId, req.ClientId, req.Timestamp)
 
 	tx := req.Transaction
@@ -174,6 +179,11 @@ func (s *PaxosServer) TwoPCPreparedRPC(ctx context.Context, req *pb.TwoPCPrepare
 	}
 	s.Mu.RUnlock()
 
+	s.Mu.Lock()
+	requestStr := fmt.Sprintf("%+v", req)
+	s.Log = append(s.Log, requestStr)
+	s.Mu.Unlock()
+
 	log.Printf("[Node: %s] Received TwoPCPreparedRPC for transaction %s_%d", s.NodeId, req.ClientId, req.Timestamp)
 
 	s.CoordinatorStateMu.Lock()
@@ -216,6 +226,9 @@ func (s *PaxosServer) TwoPCCommitRPC(ctx context.Context, req *pb.TwoPCCommit) (
 	// Find the sequence number used for PREPARE
 	// We need to use the SAME sequence number for COMMIT
 	s.Mu.Lock()
+	requestStr := fmt.Sprintf("%+v", req)
+	s.Log = append(s.Log, requestStr)
+
 	var prepareSeq int64 = -1
 	for _, entry := range s.Pending {
 		if entry.Phase == pb.TwoPCPhase_PREPARE &&
@@ -289,6 +302,10 @@ func (s *PaxosServer) TwoPCAbortRPC(ctx context.Context, req *pb.TwoPCAbort) (*e
 
 	// Find the sequence number used for PREPARE
 	s.Mu.Lock()
+
+	requestStr := fmt.Sprintf("%+v", req)
+	s.Log = append(s.Log, requestStr)
+
 	var prepareSeq int64 = -1
 	for _, entry := range s.Pending {
 		if entry.Phase == pb.TwoPCPhase_PREPARE &&
@@ -345,6 +362,11 @@ func (s *PaxosServer) TwoPCAbortRPC(ctx context.Context, req *pb.TwoPCAbort) (*e
 // TwoPCAckRPC is called by Participant to Ack the Commit/Abort
 func (s *PaxosServer) TwoPCAckRPC(ctx context.Context, req *pb.TwoPCAck) (*emptypb.Empty, error) {
 	log.Printf("[Node: %s] Received ACK for transaction %s_%d", s.NodeId, req.ClientId, req.Timestamp)
+
+	s.Mu.Lock()
+	requestStr := fmt.Sprintf("%+v", req)
+	s.Log = append(s.Log, requestStr)
+	s.Mu.Unlock()
 
 	// Mark the transaction as acknowledged in coordinator state
 	s.CoordinatorStateMu.Lock()

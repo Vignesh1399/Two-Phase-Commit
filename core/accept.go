@@ -60,6 +60,9 @@ func (s *PaxosServer) AcceptReply(ctx context.Context, accepted *pb.Accepted) (*
 		return &emptypb.Empty{}, fmt.Errorf("node %s is dead, cannot process request", s.NodeId)
 	}
 
+	requestStr := fmt.Sprintf("%+v", accepted)
+	s.Log = append(s.Log, requestStr)
+
 	if s.State != Leader {
 		log.Printf("[Node: %s] Not a leader, ignoring accept reply\n", s.NodeId)
 		return &emptypb.Empty{}, nil

@@ -92,13 +92,22 @@ func (s *PaxosServer) PrintDB(ctx context.Context, request *pb.PrintDBRequest) (
 
 func (s *PaxosServer) PrintLog(ctx context.Context, request *pb.PrintLogRequest) (*pb.PrintLogResponse, error) {
 	s.Mu.RLock()
-	log := s.Log
+	logEntries := s.Log
+	port := s.Port
 	s.Mu.RUnlock()
+
 	var logState string
-	for i, entry := range log {
+	for i, entry := range logEntries {
 		logState += fmt.Sprintf("Log Entry %d: %s\n", i+1, entry)
 	}
-	return &pb.PrintLogResponse{Log: logState}, nil
+
+	filename := fmt.Sprintf("logs/log_%d.txt", port)
+	err := os.WriteFile(filename, []byte(logState), 0644)
+	if err != nil {
+		log.Printf("Error writing log to file: %v", err)
+	}
+
+	return &pb.PrintLogResponse{Log: filename}, nil
 }
 
 func (s *PaxosServer) PrintStatus(ctx context.Context, request *pb.PrintStatusRequest) (*pb.PrintStatusResponse, error) {
@@ -127,13 +136,21 @@ func (s *PaxosServer) PrintStatus(ctx context.Context, request *pb.PrintStatusRe
 func (s *PaxosServer) PrintView(ctx context.Context, request *pb.PrintLogRequest) (*pb.PrintLogResponse, error) {
 	s.Mu.RLock()
 	newViewLog := s.NewViewLog
+	port := s.Port
 	s.Mu.RUnlock()
 
 	var logState string
 	for i, entry := range newViewLog {
 		logState += fmt.Sprintf("NewView Log Entry %d: %s\n", i+1, entry)
 	}
-	return &pb.PrintLogResponse{Log: logState}, nil
+
+	filename := fmt.Sprintf("logs/view_%d.txt", port)
+	err := os.WriteFile(filename, []byte(logState), 0644)
+	if err != nil {
+		log.Printf("Error writing view to file: %v", err)
+	}
+
+	return &pb.PrintLogResponse{Log: filename}, nil
 }
 
 func (s *PaxosServer) PrintBalance(ctx context.Context, request *pb.PrintBalanceRequest) (*pb.PrintBalanceResponse, error) {

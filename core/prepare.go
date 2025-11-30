@@ -55,6 +55,10 @@ func (s *PaxosServer) PrepareReply(ctx context.Context, promise *pb.Promise) (*e
 	if IsDead(s.State) {
 		return &emptypb.Empty{}, fmt.Errorf("node %s is dead, cannot process request", s.NodeId)
 	}
+
+	requestStr := fmt.Sprintf("%+v", promise)
+	s.Log = append(s.Log, requestStr)
+
 	if s.State != Candidate {
 		log.Printf("[Node: %s] Not a candidate, ignoring prepare reply\n", s.NodeId)
 		return &emptypb.Empty{}, nil
