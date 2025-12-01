@@ -582,7 +582,7 @@ func configureLiveNodes(liveNodes []string) {
 	}
 }
 
-func examineNodes(nodes []string) {
+func examineNodes(nodes []string, stopChan chan<- struct{}) {
 	reader := bufio.NewReader(os.Stdin)
 	for {
 		fmt.Println("\n-- Enter a command --")
@@ -615,6 +615,9 @@ func examineNodes(nodes []string) {
 		case "4":
 			utils.CallPrintView(nodes)
 		case "5":
+			// Signal to stop transaction processing
+			close(stopChan)
+			time.Sleep(2 * time.Second)
 			utils.CallResetState(nodesPerCluster, numShards)
 			return
 		case "6":
@@ -999,10 +1002,19 @@ func examineNodes(nodes []string) {
 	}
 }
 
-func executeCommands(transactionSet TransactionSet, clients map[string]*Client) {
+func executeCommands(transactionSet TransactionSet, clients map[string]*Client, stopChan <-chan struct{}) {
+	// log.Printf("Starting transaction processing for set %s...", transactionSet.id)
 	var batchTransactions []Command
 
 	for _, cmd := range transactionSet.commands {
+		// Check if stop signal received
+		select {
+		case <-stopChan:
+			log.Printf("Stopping transaction processing for set %s", transactionSet.id)
+			return
+		default:
+		}
+
 		switch cmd.Type {
 		case CmdFailNode:
 			// Execute any pending transactions before failing node
@@ -1037,11 +1049,19 @@ func executeCommands(transactionSet TransactionSet, clients map[string]*Client) 
 
 	// Execute any remaining transactions
 	if len(batchTransactions) > 0 {
+		// Check one more time before final batch
+		select {
+		case <-stopChan:
+			log.Printf("Stopping transaction processing for set %s", transactionSet.id)
+			return
+		default:
+		}
 		fireTransactionsInParallel(TransactionSet{
 			id:       transactionSet.id,
 			commands: batchTransactions,
 		}, clients)
 	}
+	// log.Printf("Completed transaction processing for set %s", transactionSet.id)
 }
 
 func main() {
@@ -1142,9 +1162,16 @@ func main() {
 			if len(transactionSet.liveNodes) > 0 {
 				configureLiveNodes(transactionSet.liveNodes)
 			}
-			// Execute all commands in the set
-			executeCommands(transactionSet, clients)
-			examineNodes(nodes)
+
+			// Channel to signal stopping transaction processing
+			stopChan := make(chan struct{})
+
+			// Start transaction processing in a goroutine (non-blocking)
+			go executeCommands(transactionSet, clients, stopChan)
+
+			// Examine nodes - when user exits, stopChan will be closed
+			examineNodes(nodes, stopChan)
+
 		} else if strings.ToLower(input) == "s" {
 			log.Printf("Skipping Set %s\n", transactionSet.id)
 			continue
