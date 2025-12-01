@@ -110,29 +110,6 @@ func (s *PaxosServer) PrintLog(ctx context.Context, request *pb.PrintLogRequest)
 	return &pb.PrintLogResponse{Log: filename}, nil
 }
 
-func (s *PaxosServer) PrintStatus(ctx context.Context, request *pb.PrintStatusRequest) (*pb.PrintStatusResponse, error) {
-	s.Mu.RLock()
-	defer s.Mu.RUnlock()
-	seq := request.GetSequenceNumber()
-
-	var status string
-	found := false
-	phases := []pb.TwoPCPhase{pb.TwoPCPhase_INTRA_SHARD, pb.TwoPCPhase_PREPARE, pb.TwoPCPhase_COMMIT, pb.TwoPCPhase_ABORT}
-
-	for _, phase := range phases {
-		key := GetEntryKey(seq, phase)
-		if state, ok := s.RequestState[key]; ok {
-			status += fmt.Sprintf("%s: %s; ", phase, state)
-			found = true
-		}
-	}
-
-	if !found {
-		status = NoStatus.String()
-	}
-	return &pb.PrintStatusResponse{Status: status}, nil
-}
-
 func (s *PaxosServer) PrintView(ctx context.Context, request *pb.PrintLogRequest) (*pb.PrintLogResponse, error) {
 	s.Mu.RLock()
 	newViewLog := s.NewViewLog

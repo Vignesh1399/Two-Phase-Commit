@@ -71,25 +71,6 @@ func CallPrintLog(nodes []string) {
 	wg.Wait()
 }
 
-func CallPrintStatus(nodes []string, seq int64) {
-	for _, node := range nodes {
-		conn, err := Connect(node)
-		if err != nil {
-			//log.Printf("Failed to connect to node %s: %v", node, err)
-			continue
-		}
-		defer conn.Close()
-
-		client := pb.NewPaxosClient(conn)
-		resp, err := client.PrintStatus(context.Background(), &pb.PrintStatusRequest{SequenceNumber: seq})
-		if err != nil {
-			//log.Printf("Error calling PrintStatus on node %s: %v", node, err)
-			continue
-		}
-		log.Printf("Status from node (%s) for seq %d: %s", node, seq, resp.GetStatus())
-	}
-}
-
 func CallPrintView(nodes []string) {
 	var wg sync.WaitGroup
 	for _, node := range nodes {

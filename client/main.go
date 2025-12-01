@@ -606,21 +606,14 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 		case "2":
 			utils.CallPrintLog(nodes)
 		case "3":
-			// get sequence number from user
-			fmt.Print("Enter sequence number: ")
-			seqInput, _ := reader.ReadString('\n')
-			seqInput = strings.TrimSpace(seqInput)
-			seq, _ := strconv.ParseInt(seqInput, 10, 64)
-			utils.CallPrintStatus(nodes, seq)
-		case "4":
 			utils.CallPrintView(nodes)
-		case "5":
+		case "4":
 			// Signal to stop transaction processing
 			close(stopChan)
 			time.Sleep(2 * time.Second)
 			utils.CallResetState(nodesPerCluster, numShards)
 			return
-		case "6":
+		case "5":
 			maxNode := numShards * nodesPerCluster
 			fmt.Printf("Enter node number to kill (1-%d): ", maxNode)
 			nodeInput, _ := reader.ReadString('\n')
@@ -646,7 +639,7 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 				log.Println("Could not kill node", nodeNum, "error", err)
 				continue
 			}
-		case "7":
+		case "6":
 			maxNode := numShards * nodesPerCluster
 			fmt.Printf("Enter node number to resurrect (1-%d): ", maxNode)
 			nodeInput, _ := reader.ReadString('\n')
@@ -673,7 +666,7 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 				log.Println("Could not resurrect node", nodeNum, "error", err)
 				continue
 			}
-		case "8":
+		case "7":
 			// PrintBalance
 			fmt.Print("Enter client ID: ")
 			clientInput, _ := reader.ReadString('\n')
@@ -735,7 +728,7 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 
 			// Print in the format: PrintBalance(4005): n4: 8, n5: 8, n6: 10
 			fmt.Printf("PrintBalance(%s): %s\n", clientInput, strings.Join(balances, ", "))
-		case "9":
+		case "8":
 			// Performance Benchmark
 			utils.CallResetState(nodesPerCluster, numShards)
 
@@ -915,7 +908,7 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 
 			// Print results
 			benchmark.PrintResults(results)
-		case "10":
+		case "9":
 			// Resharding
 			fmt.Println("\n=== Resharding System ===")
 
