@@ -21,5 +21,7 @@
 **SBU ID:** 116522856
 
 ## TODO
-- cache the client reply connection and send replies to client with it
-- 
+- print db WAL
+- DB Migration for printdb after resharding
+- cleanup code, resharding prompts
+- Consistency, linearizability, read from leader, strict  - consensus
