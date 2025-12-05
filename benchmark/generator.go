@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"math/rand"
 	"os"
+	"paxos/reshard"
+	"strconv"
 	"time"
 )
 
@@ -129,7 +131,27 @@ func selectClient(r *rand.Rand, hotClients, coldClients []int, hotspotPercent fl
 }
 
 // getShardForClient returns the shard ID for a given client
+// First tries to use shard mappings from data/shard_mapping.json if the client exists in it
+// Falls back to range-based partitioning using the generator's own parameters
 func getShardForClient(clientID, numShards, clientsPerShard int) int {
+	// Try using the shard mapping file first (if it exists from resharding)
+	clientIDStr := strconv.Itoa(clientID)
+
+	// Check if mapping file exists and if this client has a custom mapping
+	mapping, err := reshard.LoadMapping()
+	if err == nil && mapping.MappingType == "custom" {
+		// Check if this specific client is in the custom mapping
+		if shardIdx, exists := mapping.ClientToShard[clientIDStr]; exists {
+			// Client is in the mapping, use it (convert from 0-indexed to 1-indexed)
+			mappedShard := shardIdx + 1
+			if mappedShard >= 1 && mappedShard <= numShards {
+				return mappedShard
+			}
+		}
+	}
+
+	// Fallback: use the generator's own range-based partitioning logic
+	// This uses the generator's clientsPerShard parameter, NOT the global config
 	shard := (clientID-1)/clientsPerShard + 1
 	if shard > numShards {
 		shard = numShards
