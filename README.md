@@ -21,9 +21,5 @@
 **SBU ID:** 116522856
 
 ## TODO
-- print db WAL
-- DB Migration for printdb after resharding
 - cleanup code, resharding prompts
 - Consistency, linearizability, read from leader, strict  - consensus
-- redis clear / flushall, instead of docker compose up & down
-- check idempotency key
