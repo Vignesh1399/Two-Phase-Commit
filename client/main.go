@@ -44,10 +44,11 @@ type Command struct {
 }
 
 type TransactionInfo struct {
-	fromId string
-	toId   string
-	amount int64
-	opType proto.OpType
+	fromId           string
+	toId             string
+	amount           int64
+	opType           proto.OpType
+	consistencyLevel proto.ConsistencyLevel
 }
 
 type TransactionSet struct {
@@ -253,16 +254,34 @@ func parseCommand(cmdString string) (Command, error) {
 	parts := strings.Split(inner, ",")
 
 	if len(parts) == 1 {
-		// Read: (Sender)
+		// Read with default (linearizable): (Sender)
 		return Command{
 			Type: CmdTransaction,
 			TxInfo: TransactionInfo{
-				fromId: strings.TrimSpace(parts[0]),
-				opType: proto.OpType_READ,
+				fromId:           strings.TrimSpace(parts[0]),
+				opType:           proto.OpType_READ,
+				consistencyLevel: proto.ConsistencyLevel_LINEARIZABLE,
+			},
+		}, nil
+	} else if len(parts) == 2 {
+		// Read with consistency level: (Sender, L) or (Sender, E)
+		consistency := strings.ToUpper(strings.TrimSpace(parts[1]))
+		var level proto.ConsistencyLevel
+		if consistency == "E" {
+			level = proto.ConsistencyLevel_EVENTUAL
+		} else {
+			level = proto.ConsistencyLevel_LINEARIZABLE // Default to L
+		}
+		return Command{
+			Type: CmdTransaction,
+			TxInfo: TransactionInfo{
+				fromId:           strings.TrimSpace(parts[0]),
+				opType:           proto.OpType_READ,
+				consistencyLevel: level,
 			},
 		}, nil
 	} else if len(parts) == 3 {
-		// Transfer: (Sender, Receiver, Amount)
+		// Transfer with default (linearizable): (Sender, Receiver, Amount)
 		amt, err := strconv.Atoi(strings.TrimSpace(parts[2]))
 		if err != nil {
 			return Command{}, fmt.Errorf("invalid amount: %v", err)
@@ -270,10 +289,34 @@ func parseCommand(cmdString string) (Command, error) {
 		return Command{
 			Type: CmdTransaction,
 			TxInfo: TransactionInfo{
-				fromId: strings.TrimSpace(parts[0]),
-				toId:   strings.TrimSpace(parts[1]),
-				amount: int64(amt),
-				opType: proto.OpType_TRANSFER,
+				fromId:           strings.TrimSpace(parts[0]),
+				toId:             strings.TrimSpace(parts[1]),
+				amount:           int64(amt),
+				opType:           proto.OpType_TRANSFER,
+				consistencyLevel: proto.ConsistencyLevel_LINEARIZABLE,
+			},
+		}, nil
+	} else if len(parts) == 4 {
+		// Transfer with consistency level: (Sender, Receiver, Amount, L/E)
+		amt, err := strconv.Atoi(strings.TrimSpace(parts[2]))
+		if err != nil {
+			return Command{}, fmt.Errorf("invalid amount: %v", err)
+		}
+		consistency := strings.ToUpper(strings.TrimSpace(parts[3]))
+		var level proto.ConsistencyLevel
+		if consistency == "E" {
+			level = proto.ConsistencyLevel_EVENTUAL
+		} else {
+			level = proto.ConsistencyLevel_LINEARIZABLE
+		}
+		return Command{
+			Type: CmdTransaction,
+			TxInfo: TransactionInfo{
+				fromId:           strings.TrimSpace(parts[0]),
+				toId:             strings.TrimSpace(parts[1]),
+				amount:           int64(amt),
+				opType:           proto.OpType_TRANSFER,
+				consistencyLevel: level,
 			},
 		}, nil
 	}
@@ -375,10 +418,11 @@ func (c *Client) SubmitTransaction(ctx context.Context, paxosClient proto.PaxosC
 
 	request := &proto.ClientRequest{
 		Transaction: &proto.Transaction{
-			FromClientId: tx.fromId,
-			ToClientId:   tx.toId,
-			Amount:       tx.amount,
-			Op:           tx.opType,
+			FromClientId:     tx.fromId,
+			ToClientId:       tx.toId,
+			Amount:           tx.amount,
+			Op:               tx.opType,
+			ConsistencyLevel: tx.consistencyLevel,
 		},
 		Timestamp:    timestamp,
 		ClientId:     c.id,

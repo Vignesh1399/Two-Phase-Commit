@@ -68,6 +68,53 @@ func (OpType) EnumDescriptor() ([]byte, []int) {
 	return file_proto_paxos_proto_rawDescGZIP(), []int{0}
 }
 
+// Consistency levels for operations
+type ConsistencyLevel int32
+
+const (
+	ConsistencyLevel_LINEARIZABLE ConsistencyLevel = 0 // Strong consistency - default, goes through Paxos
+	ConsistencyLevel_EVENTUAL     ConsistencyLevel = 1 // Read from local node, may return stale data
+)
+
+// Enum value maps for ConsistencyLevel.
+var (
+	ConsistencyLevel_name = map[int32]string{
+		0: "LINEARIZABLE",
+		1: "EVENTUAL",
+	}
+	ConsistencyLevel_value = map[string]int32{
+		"LINEARIZABLE": 0,
+		"EVENTUAL":     1,
+	}
+)
+
+func (x ConsistencyLevel) Enum() *ConsistencyLevel {
+	p := new(ConsistencyLevel)
+	*p = x
+	return p
+}
+
+func (x ConsistencyLevel) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ConsistencyLevel) Descriptor() protoreflect.EnumDescriptor {
+	return file_proto_paxos_proto_enumTypes[1].Descriptor()
+}
+
+func (ConsistencyLevel) Type() protoreflect.EnumType {
+	return &file_proto_paxos_proto_enumTypes[1]
+}
+
+func (x ConsistencyLevel) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ConsistencyLevel.Descriptor instead.
+func (ConsistencyLevel) EnumDescriptor() ([]byte, []int) {
+	return file_proto_paxos_proto_rawDescGZIP(), []int{1}
+}
+
 // Phase indicator for 2PC protocol
 type TwoPCPhase int32
 
@@ -105,11 +152,11 @@ func (x TwoPCPhase) String() string {
 }
 
 func (TwoPCPhase) Descriptor() protoreflect.EnumDescriptor {
-	return file_proto_paxos_proto_enumTypes[1].Descriptor()
+	return file_proto_paxos_proto_enumTypes[2].Descriptor()
 }
 
 func (TwoPCPhase) Type() protoreflect.EnumType {
-	return &file_proto_paxos_proto_enumTypes[1]
+	return &file_proto_paxos_proto_enumTypes[2]
 }
 
 func (x TwoPCPhase) Number() protoreflect.EnumNumber {
@@ -118,7 +165,7 @@ func (x TwoPCPhase) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TwoPCPhase.Descriptor instead.
 func (TwoPCPhase) EnumDescriptor() ([]byte, []int) {
-	return file_proto_paxos_proto_rawDescGZIP(), []int{1}
+	return file_proto_paxos_proto_rawDescGZIP(), []int{2}
 }
 
 // BallotNum composed of a sequence number and the proposer's unique ID.
@@ -176,13 +223,14 @@ func (x *BallotNum) GetProcessId() int64 {
 
 // A transaction for a transfer between two clients.
 type Transaction struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	FromClientId  string                 `protobuf:"bytes,1,opt,name=from_client_id,json=fromClientId,proto3" json:"from_client_id,omitempty"`
-	ToClientId    string                 `protobuf:"bytes,2,opt,name=to_client_id,json=toClientId,proto3" json:"to_client_id,omitempty"`
-	Amount        int64                  `protobuf:"varint,3,opt,name=amount,proto3" json:"amount,omitempty"`
-	Op            OpType                 `protobuf:"varint,4,opt,name=op,proto3,enum=OpType" json:"op,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	FromClientId     string                 `protobuf:"bytes,1,opt,name=from_client_id,json=fromClientId,proto3" json:"from_client_id,omitempty"`
+	ToClientId       string                 `protobuf:"bytes,2,opt,name=to_client_id,json=toClientId,proto3" json:"to_client_id,omitempty"`
+	Amount           int64                  `protobuf:"varint,3,opt,name=amount,proto3" json:"amount,omitempty"`
+	Op               OpType                 `protobuf:"varint,4,opt,name=op,proto3,enum=OpType" json:"op,omitempty"`
+	ConsistencyLevel ConsistencyLevel       `protobuf:"varint,5,opt,name=consistency_level,json=consistencyLevel,proto3,enum=ConsistencyLevel" json:"consistency_level,omitempty"` // Default: LINEARIZABLE
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Transaction) Reset() {
@@ -241,6 +289,13 @@ func (x *Transaction) GetOp() OpType {
 		return x.Op
 	}
 	return OpType_TRANSFER
+}
+
+func (x *Transaction) GetConsistencyLevel() ConsistencyLevel {
+	if x != nil {
+		return x.ConsistencyLevel
+	}
+	return ConsistencyLevel_LINEARIZABLE
 }
 
 // The request sent from a client to a Paxos node to execute a transaction.
@@ -1999,13 +2054,14 @@ const file_proto_paxos_proto_rawDesc = "" +
 	"\tBallotNum\x124\n" +
 	"\x16ballot_sequence_number\x18\x01 \x01(\x03R\x14ballotSequenceNumber\x12\x1d\n" +
 	"\n" +
-	"process_id\x18\x02 \x01(\x03R\tprocessId\"\x86\x01\n" +
+	"process_id\x18\x02 \x01(\x03R\tprocessId\"\xc6\x01\n" +
 	"\vTransaction\x12$\n" +
 	"\x0efrom_client_id\x18\x01 \x01(\tR\ffromClientId\x12 \n" +
 	"\fto_client_id\x18\x02 \x01(\tR\n" +
 	"toClientId\x12\x16\n" +
 	"\x06amount\x18\x03 \x01(\x03R\x06amount\x12\x17\n" +
-	"\x02op\x18\x04 \x01(\x0e2\a.OpTypeR\x02op\"\x9f\x01\n" +
+	"\x02op\x18\x04 \x01(\x0e2\a.OpTypeR\x02op\x12>\n" +
+	"\x11consistency_level\x18\x05 \x01(\x0e2\x11.ConsistencyLevelR\x10consistencyLevel\"\x9f\x01\n" +
 	"\rClientRequest\x12.\n" +
 	"\vtransaction\x18\x01 \x01(\v2\f.TransactionR\vtransaction\x12\x1c\n" +
 	"\ttimestamp\x18\x02 \x01(\x03R\ttimestamp\x12\x1b\n" +
@@ -2124,7 +2180,10 @@ const file_proto_paxos_proto_rawDesc = "" +
 	"\asuccess\x18\x01 \x01(\bR\asuccess* \n" +
 	"\x06OpType\x12\f\n" +
 	"\bTRANSFER\x10\x00\x12\b\n" +
-	"\x04READ\x10\x01*A\n" +
+	"\x04READ\x10\x01*2\n" +
+	"\x10ConsistencyLevel\x12\x10\n" +
+	"\fLINEARIZABLE\x10\x00\x12\f\n" +
+	"\bEVENTUAL\x10\x01*A\n" +
 	"\n" +
 	"TwoPCPhase\x12\x0f\n" +
 	"\vINTRA_SHARD\x10\x00\x12\v\n" +
@@ -2171,126 +2230,128 @@ func file_proto_paxos_proto_rawDescGZIP() []byte {
 	return file_proto_paxos_proto_rawDescData
 }
 
-var file_proto_paxos_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_proto_paxos_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
 var file_proto_paxos_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
 var file_proto_paxos_proto_goTypes = []any{
 	(OpType)(0),                    // 0: OpType
-	(TwoPCPhase)(0),                // 1: TwoPCPhase
-	(*BallotNum)(nil),              // 2: BallotNum
-	(*Transaction)(nil),            // 3: Transaction
-	(*ClientRequest)(nil),          // 4: ClientRequest
-	(*ClientReply)(nil),            // 5: ClientReply
-	(*AcceptRequest)(nil),          // 6: AcceptRequest
-	(*Accepted)(nil),               // 7: Accepted
-	(*CommitRequest)(nil),          // 8: CommitRequest
-	(*PrepareRequest)(nil),         // 9: PrepareRequest
-	(*AcceptLogEntry)(nil),         // 10: AcceptLogEntry
-	(*Promise)(nil),                // 11: Promise
-	(*NewViewRequest)(nil),         // 12: NewViewRequest
-	(*NewViewResponse)(nil),        // 13: NewViewResponse
-	(*HeartBeatRequest)(nil),       // 14: HeartBeatRequest
-	(*HeartBeatResponse)(nil),      // 15: HeartBeatResponse
-	(*KillRessurrectRequest)(nil),  // 16: KillRessurrectRequest
-	(*PrintDBRequest)(nil),         // 17: PrintDBRequest
-	(*PrintDBResponse)(nil),        // 18: PrintDBResponse
-	(*PrintLogRequest)(nil),        // 19: PrintLogRequest
-	(*PrintLogResponse)(nil),       // 20: PrintLogResponse
-	(*PrintBalanceRequest)(nil),    // 21: PrintBalanceRequest
-	(*PrintBalanceResponse)(nil),   // 22: PrintBalanceResponse
-	(*KillLeaderRequest)(nil),      // 23: KillLeaderRequest
-	(*KillLeaderResponse)(nil),     // 24: KillLeaderResponse
-	(*TwoPCPrepare)(nil),           // 25: TwoPCPrepare
-	(*TwoPCPrepared)(nil),          // 26: TwoPCPrepared
-	(*TwoPCCommit)(nil),            // 27: TwoPCCommit
-	(*TwoPCAbort)(nil),             // 28: TwoPCAbort
-	(*TwoPCAck)(nil),               // 29: TwoPCAck
-	(*ResetStateRequest)(nil),      // 30: ResetStateRequest
-	(*ResetStateResponse)(nil),     // 31: ResetStateResponse
-	(*ClientBalanceEntry)(nil),     // 32: ClientBalanceEntry
-	(*GetAllBalancesRequest)(nil),  // 33: GetAllBalancesRequest
-	(*GetAllBalancesResponse)(nil), // 34: GetAllBalancesResponse
-	(*SetBalancesRequest)(nil),     // 35: SetBalancesRequest
-	(*SetBalancesResponse)(nil),    // 36: SetBalancesResponse
-	(*emptypb.Empty)(nil),          // 37: google.protobuf.Empty
+	(ConsistencyLevel)(0),          // 1: ConsistencyLevel
+	(TwoPCPhase)(0),                // 2: TwoPCPhase
+	(*BallotNum)(nil),              // 3: BallotNum
+	(*Transaction)(nil),            // 4: Transaction
+	(*ClientRequest)(nil),          // 5: ClientRequest
+	(*ClientReply)(nil),            // 6: ClientReply
+	(*AcceptRequest)(nil),          // 7: AcceptRequest
+	(*Accepted)(nil),               // 8: Accepted
+	(*CommitRequest)(nil),          // 9: CommitRequest
+	(*PrepareRequest)(nil),         // 10: PrepareRequest
+	(*AcceptLogEntry)(nil),         // 11: AcceptLogEntry
+	(*Promise)(nil),                // 12: Promise
+	(*NewViewRequest)(nil),         // 13: NewViewRequest
+	(*NewViewResponse)(nil),        // 14: NewViewResponse
+	(*HeartBeatRequest)(nil),       // 15: HeartBeatRequest
+	(*HeartBeatResponse)(nil),      // 16: HeartBeatResponse
+	(*KillRessurrectRequest)(nil),  // 17: KillRessurrectRequest
+	(*PrintDBRequest)(nil),         // 18: PrintDBRequest
+	(*PrintDBResponse)(nil),        // 19: PrintDBResponse
+	(*PrintLogRequest)(nil),        // 20: PrintLogRequest
+	(*PrintLogResponse)(nil),       // 21: PrintLogResponse
+	(*PrintBalanceRequest)(nil),    // 22: PrintBalanceRequest
+	(*PrintBalanceResponse)(nil),   // 23: PrintBalanceResponse
+	(*KillLeaderRequest)(nil),      // 24: KillLeaderRequest
+	(*KillLeaderResponse)(nil),     // 25: KillLeaderResponse
+	(*TwoPCPrepare)(nil),           // 26: TwoPCPrepare
+	(*TwoPCPrepared)(nil),          // 27: TwoPCPrepared
+	(*TwoPCCommit)(nil),            // 28: TwoPCCommit
+	(*TwoPCAbort)(nil),             // 29: TwoPCAbort
+	(*TwoPCAck)(nil),               // 30: TwoPCAck
+	(*ResetStateRequest)(nil),      // 31: ResetStateRequest
+	(*ResetStateResponse)(nil),     // 32: ResetStateResponse
+	(*ClientBalanceEntry)(nil),     // 33: ClientBalanceEntry
+	(*GetAllBalancesRequest)(nil),  // 34: GetAllBalancesRequest
+	(*GetAllBalancesResponse)(nil), // 35: GetAllBalancesResponse
+	(*SetBalancesRequest)(nil),     // 36: SetBalancesRequest
+	(*SetBalancesResponse)(nil),    // 37: SetBalancesResponse
+	(*emptypb.Empty)(nil),          // 38: google.protobuf.Empty
 }
 var file_proto_paxos_proto_depIdxs = []int32{
 	0,  // 0: Transaction.op:type_name -> OpType
-	3,  // 1: ClientRequest.transaction:type_name -> Transaction
-	2,  // 2: ClientReply.ballot_number:type_name -> BallotNum
-	2,  // 3: AcceptRequest.ballot_number:type_name -> BallotNum
-	4,  // 4: AcceptRequest.message:type_name -> ClientRequest
-	1,  // 5: AcceptRequest.phase:type_name -> TwoPCPhase
-	2,  // 6: Accepted.ballot_number:type_name -> BallotNum
-	4,  // 7: Accepted.message:type_name -> ClientRequest
-	1,  // 8: Accepted.phase:type_name -> TwoPCPhase
-	2,  // 9: CommitRequest.ballot_number:type_name -> BallotNum
-	4,  // 10: CommitRequest.message:type_name -> ClientRequest
-	1,  // 11: CommitRequest.phase:type_name -> TwoPCPhase
-	2,  // 12: PrepareRequest.ballot_number:type_name -> BallotNum
-	2,  // 13: AcceptLogEntry.accept_num:type_name -> BallotNum
-	4,  // 14: AcceptLogEntry.accept_val:type_name -> ClientRequest
-	1,  // 15: AcceptLogEntry.phase:type_name -> TwoPCPhase
-	2,  // 16: Promise.ballot_number:type_name -> BallotNum
-	10, // 17: Promise.accept_log:type_name -> AcceptLogEntry
-	2,  // 18: NewViewRequest.ballot_number:type_name -> BallotNum
-	10, // 19: NewViewRequest.accept_log:type_name -> AcceptLogEntry
-	7,  // 20: NewViewResponse.accepted_log:type_name -> Accepted
-	3,  // 21: TwoPCPrepare.transaction:type_name -> Transaction
-	3,  // 22: TwoPCPrepared.transaction:type_name -> Transaction
-	3,  // 23: TwoPCCommit.transaction:type_name -> Transaction
-	3,  // 24: TwoPCAbort.transaction:type_name -> Transaction
-	3,  // 25: TwoPCAck.transaction:type_name -> Transaction
-	32, // 26: GetAllBalancesResponse.balances:type_name -> ClientBalanceEntry
-	32, // 27: SetBalancesRequest.balances:type_name -> ClientBalanceEntry
-	4,  // 28: Paxos.Request:input_type -> ClientRequest
-	6,  // 29: Paxos.Accept:input_type -> AcceptRequest
-	7,  // 30: Paxos.AcceptReply:input_type -> Accepted
-	8,  // 31: Paxos.Commit:input_type -> CommitRequest
-	9,  // 32: Paxos.Prepare:input_type -> PrepareRequest
-	11, // 33: Paxos.PrepareReply:input_type -> Promise
-	12, // 34: Paxos.NewView:input_type -> NewViewRequest
-	14, // 35: Paxos.HeartBeat:input_type -> HeartBeatRequest
-	16, // 36: Paxos.KillRessurrect:input_type -> KillRessurrectRequest
-	17, // 37: Paxos.PrintDB:input_type -> PrintDBRequest
-	19, // 38: Paxos.PrintView:input_type -> PrintLogRequest
-	21, // 39: Paxos.PrintBalance:input_type -> PrintBalanceRequest
-	23, // 40: Paxos.KillLeader:input_type -> KillLeaderRequest
-	30, // 41: Paxos.ResetState:input_type -> ResetStateRequest
-	33, // 42: Paxos.GetAllBalances:input_type -> GetAllBalancesRequest
-	35, // 43: Paxos.SetBalances:input_type -> SetBalancesRequest
-	25, // 44: Paxos.TwoPCPrepareRPC:input_type -> TwoPCPrepare
-	26, // 45: Paxos.TwoPCPreparedRPC:input_type -> TwoPCPrepared
-	27, // 46: Paxos.TwoPCCommitRPC:input_type -> TwoPCCommit
-	28, // 47: Paxos.TwoPCAbortRPC:input_type -> TwoPCAbort
-	29, // 48: Paxos.TwoPCAckRPC:input_type -> TwoPCAck
-	5,  // 49: ClientListener.Reply:input_type -> ClientReply
-	37, // 50: Paxos.Request:output_type -> google.protobuf.Empty
-	37, // 51: Paxos.Accept:output_type -> google.protobuf.Empty
-	37, // 52: Paxos.AcceptReply:output_type -> google.protobuf.Empty
-	37, // 53: Paxos.Commit:output_type -> google.protobuf.Empty
-	37, // 54: Paxos.Prepare:output_type -> google.protobuf.Empty
-	37, // 55: Paxos.PrepareReply:output_type -> google.protobuf.Empty
-	37, // 56: Paxos.NewView:output_type -> google.protobuf.Empty
-	37, // 57: Paxos.HeartBeat:output_type -> google.protobuf.Empty
-	37, // 58: Paxos.KillRessurrect:output_type -> google.protobuf.Empty
-	18, // 59: Paxos.PrintDB:output_type -> PrintDBResponse
-	20, // 60: Paxos.PrintView:output_type -> PrintLogResponse
-	22, // 61: Paxos.PrintBalance:output_type -> PrintBalanceResponse
-	24, // 62: Paxos.KillLeader:output_type -> KillLeaderResponse
-	31, // 63: Paxos.ResetState:output_type -> ResetStateResponse
-	34, // 64: Paxos.GetAllBalances:output_type -> GetAllBalancesResponse
-	36, // 65: Paxos.SetBalances:output_type -> SetBalancesResponse
-	37, // 66: Paxos.TwoPCPrepareRPC:output_type -> google.protobuf.Empty
-	37, // 67: Paxos.TwoPCPreparedRPC:output_type -> google.protobuf.Empty
-	37, // 68: Paxos.TwoPCCommitRPC:output_type -> google.protobuf.Empty
-	37, // 69: Paxos.TwoPCAbortRPC:output_type -> google.protobuf.Empty
-	37, // 70: Paxos.TwoPCAckRPC:output_type -> google.protobuf.Empty
-	37, // 71: ClientListener.Reply:output_type -> google.protobuf.Empty
-	50, // [50:72] is the sub-list for method output_type
-	28, // [28:50] is the sub-list for method input_type
-	28, // [28:28] is the sub-list for extension type_name
-	28, // [28:28] is the sub-list for extension extendee
-	0,  // [0:28] is the sub-list for field type_name
+	1,  // 1: Transaction.consistency_level:type_name -> ConsistencyLevel
+	4,  // 2: ClientRequest.transaction:type_name -> Transaction
+	3,  // 3: ClientReply.ballot_number:type_name -> BallotNum
+	3,  // 4: AcceptRequest.ballot_number:type_name -> BallotNum
+	5,  // 5: AcceptRequest.message:type_name -> ClientRequest
+	2,  // 6: AcceptRequest.phase:type_name -> TwoPCPhase
+	3,  // 7: Accepted.ballot_number:type_name -> BallotNum
+	5,  // 8: Accepted.message:type_name -> ClientRequest
+	2,  // 9: Accepted.phase:type_name -> TwoPCPhase
+	3,  // 10: CommitRequest.ballot_number:type_name -> BallotNum
+	5,  // 11: CommitRequest.message:type_name -> ClientRequest
+	2,  // 12: CommitRequest.phase:type_name -> TwoPCPhase
+	3,  // 13: PrepareRequest.ballot_number:type_name -> BallotNum
+	3,  // 14: AcceptLogEntry.accept_num:type_name -> BallotNum
+	5,  // 15: AcceptLogEntry.accept_val:type_name -> ClientRequest
+	2,  // 16: AcceptLogEntry.phase:type_name -> TwoPCPhase
+	3,  // 17: Promise.ballot_number:type_name -> BallotNum
+	11, // 18: Promise.accept_log:type_name -> AcceptLogEntry
+	3,  // 19: NewViewRequest.ballot_number:type_name -> BallotNum
+	11, // 20: NewViewRequest.accept_log:type_name -> AcceptLogEntry
+	8,  // 21: NewViewResponse.accepted_log:type_name -> Accepted
+	4,  // 22: TwoPCPrepare.transaction:type_name -> Transaction
+	4,  // 23: TwoPCPrepared.transaction:type_name -> Transaction
+	4,  // 24: TwoPCCommit.transaction:type_name -> Transaction
+	4,  // 25: TwoPCAbort.transaction:type_name -> Transaction
+	4,  // 26: TwoPCAck.transaction:type_name -> Transaction
+	33, // 27: GetAllBalancesResponse.balances:type_name -> ClientBalanceEntry
+	33, // 28: SetBalancesRequest.balances:type_name -> ClientBalanceEntry
+	5,  // 29: Paxos.Request:input_type -> ClientRequest
+	7,  // 30: Paxos.Accept:input_type -> AcceptRequest
+	8,  // 31: Paxos.AcceptReply:input_type -> Accepted
+	9,  // 32: Paxos.Commit:input_type -> CommitRequest
+	10, // 33: Paxos.Prepare:input_type -> PrepareRequest
+	12, // 34: Paxos.PrepareReply:input_type -> Promise
+	13, // 35: Paxos.NewView:input_type -> NewViewRequest
+	15, // 36: Paxos.HeartBeat:input_type -> HeartBeatRequest
+	17, // 37: Paxos.KillRessurrect:input_type -> KillRessurrectRequest
+	18, // 38: Paxos.PrintDB:input_type -> PrintDBRequest
+	20, // 39: Paxos.PrintView:input_type -> PrintLogRequest
+	22, // 40: Paxos.PrintBalance:input_type -> PrintBalanceRequest
+	24, // 41: Paxos.KillLeader:input_type -> KillLeaderRequest
+	31, // 42: Paxos.ResetState:input_type -> ResetStateRequest
+	34, // 43: Paxos.GetAllBalances:input_type -> GetAllBalancesRequest
+	36, // 44: Paxos.SetBalances:input_type -> SetBalancesRequest
+	26, // 45: Paxos.TwoPCPrepareRPC:input_type -> TwoPCPrepare
+	27, // 46: Paxos.TwoPCPreparedRPC:input_type -> TwoPCPrepared
+	28, // 47: Paxos.TwoPCCommitRPC:input_type -> TwoPCCommit
+	29, // 48: Paxos.TwoPCAbortRPC:input_type -> TwoPCAbort
+	30, // 49: Paxos.TwoPCAckRPC:input_type -> TwoPCAck
+	6,  // 50: ClientListener.Reply:input_type -> ClientReply
+	38, // 51: Paxos.Request:output_type -> google.protobuf.Empty
+	38, // 52: Paxos.Accept:output_type -> google.protobuf.Empty
+	38, // 53: Paxos.AcceptReply:output_type -> google.protobuf.Empty
+	38, // 54: Paxos.Commit:output_type -> google.protobuf.Empty
+	38, // 55: Paxos.Prepare:output_type -> google.protobuf.Empty
+	38, // 56: Paxos.PrepareReply:output_type -> google.protobuf.Empty
+	38, // 57: Paxos.NewView:output_type -> google.protobuf.Empty
+	38, // 58: Paxos.HeartBeat:output_type -> google.protobuf.Empty
+	38, // 59: Paxos.KillRessurrect:output_type -> google.protobuf.Empty
+	19, // 60: Paxos.PrintDB:output_type -> PrintDBResponse
+	21, // 61: Paxos.PrintView:output_type -> PrintLogResponse
+	23, // 62: Paxos.PrintBalance:output_type -> PrintBalanceResponse
+	25, // 63: Paxos.KillLeader:output_type -> KillLeaderResponse
+	32, // 64: Paxos.ResetState:output_type -> ResetStateResponse
+	35, // 65: Paxos.GetAllBalances:output_type -> GetAllBalancesResponse
+	37, // 66: Paxos.SetBalances:output_type -> SetBalancesResponse
+	38, // 67: Paxos.TwoPCPrepareRPC:output_type -> google.protobuf.Empty
+	38, // 68: Paxos.TwoPCPreparedRPC:output_type -> google.protobuf.Empty
+	38, // 69: Paxos.TwoPCCommitRPC:output_type -> google.protobuf.Empty
+	38, // 70: Paxos.TwoPCAbortRPC:output_type -> google.protobuf.Empty
+	38, // 71: Paxos.TwoPCAckRPC:output_type -> google.protobuf.Empty
+	38, // 72: ClientListener.Reply:output_type -> google.protobuf.Empty
+	51, // [51:73] is the sub-list for method output_type
+	29, // [29:51] is the sub-list for method input_type
+	29, // [29:29] is the sub-list for extension type_name
+	29, // [29:29] is the sub-list for extension extendee
+	0,  // [0:29] is the sub-list for field type_name
 }
 
 func init() { file_proto_paxos_proto_init() }
@@ -2303,7 +2364,7 @@ func file_proto_paxos_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_paxos_proto_rawDesc), len(file_proto_paxos_proto_rawDesc)),
-			NumEnums:      2,
+			NumEnums:      3,
 			NumMessages:   35,
 			NumExtensions: 0,
 			NumServices:   2,

@@ -12,6 +12,44 @@ import (
 )
 
 func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*emptypb.Empty, error) {
+	tx := request.GetTransaction()
+	fromClient := tx.GetFromClientId()
+
+	// EVENTUAL CONSISTENCY: Any node can serve reads, no leader check, no lock check
+	if tx.GetOp() == pb.OpType_READ && tx.GetConsistencyLevel() == pb.ConsistencyLevel_EVENTUAL {
+		s.Mu.RLock()
+		if IsDead(s.State) {
+			s.Mu.RUnlock()
+			return &emptypb.Empty{}, fmt.Errorf("node %s is dead", s.NodeId)
+		}
+		s.Mu.RUnlock()
+
+		// Read directly from local Redis - may return stale data
+		balanceStr, err := s.RedisClient.Get(ctx, fromClient).Result()
+		var currentBalance int64 = 10 // Default
+		if err == nil {
+			currentBalance, _ = strconv.ParseInt(balanceStr, 10, 64)
+		}
+
+		// Reply directly to client
+		replyAddr := request.GetReplyAddress()
+		if replyAddr != "" {
+			if client, ok := s.getReplyClient(replyAddr); ok {
+				reply := &pb.ClientReply{
+					Timestamp: request.GetTimestamp(),
+					ClientId:  request.GetClientId(),
+					Result:    true,
+					Value:     fmt.Sprintf("%d", currentBalance),
+				}
+				client.Reply(context.Background(), reply)
+			}
+		}
+
+		log.Printf("[Node: %s] EVENTUAL READ for %s: %d", s.NodeId, fromClient, currentBalance)
+		return &emptypb.Empty{}, nil
+	}
+
+	// LINEARIZABLE: Requires leader
 	s.Mu.Lock()
 	if IsDead(s.State) {
 		// print err
@@ -33,8 +71,6 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 	}
 	s.Mu.Unlock()
 
-	tx := request.GetTransaction()
-	fromClient := tx.GetFromClientId()
 	toClient := tx.GetToClientId()
 
 	// Check if this is a cross-shard transaction

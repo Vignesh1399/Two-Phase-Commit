@@ -14,6 +14,12 @@ enum OpType {
   READ = 1;
 }
 
+// Consistency levels for operations
+enum ConsistencyLevel {
+  LINEARIZABLE = 0;  // Strong consistency - default, goes through Paxos
+  EVENTUAL = 1;      // Read from local node, may return stale data
+}
+
 // Phase indicator for 2PC protocol
 enum TwoPCPhase {
   INTRA_SHARD = 0;      // For intra-shard transactions
@@ -28,6 +34,7 @@ message Transaction {
   string to_client_id = 2;
   int64 amount = 3;
   OpType op = 4;
+  ConsistencyLevel consistency_level = 5;  // Default: LINEARIZABLE
 }
 
 // The request sent from a client to a Paxos node to execute a transaction.
