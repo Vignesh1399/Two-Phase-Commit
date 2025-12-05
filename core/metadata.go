@@ -90,26 +90,6 @@ func (s *PaxosServer) PrintDB(ctx context.Context, request *pb.PrintDBRequest) (
 	return &pb.PrintDBResponse{DbState: filename}, nil
 }
 
-func (s *PaxosServer) PrintLog(ctx context.Context, request *pb.PrintLogRequest) (*pb.PrintLogResponse, error) {
-	s.Mu.RLock()
-	logEntries := s.Log
-	port := s.Port
-	s.Mu.RUnlock()
-
-	var logState string
-	for i, entry := range logEntries {
-		logState += fmt.Sprintf("Log Entry %d: %s\n", i+1, entry)
-	}
-
-	filename := fmt.Sprintf("logs/log_%d.txt", port)
-	err := os.WriteFile(filename, []byte(logState), 0644)
-	if err != nil {
-		log.Printf("Error writing log to file: %v", err)
-	}
-
-	return &pb.PrintLogResponse{Log: filename}, nil
-}
-
 func (s *PaxosServer) PrintView(ctx context.Context, request *pb.PrintLogRequest) (*pb.PrintLogResponse, error) {
 	s.Mu.RLock()
 	newViewLog := s.NewViewLog
@@ -204,7 +184,6 @@ func (s *PaxosServer) ResetState(ctx context.Context, request *pb.ResetStateRequ
 
 	// Reset Paxos state variables (keep connection-related objects unchanged)
 	s.CurrentBallot = nil
-	s.Log = make([]string, 0)
 	s.State = Follower
 	s.LastPrepareReceived = time.Now()
 

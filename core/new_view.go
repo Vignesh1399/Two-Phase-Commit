@@ -102,7 +102,6 @@ func (s *PaxosServer) ProposeNewView() {
 
 	// Append to local logs (since we don't send NewView to self)
 	requestStr := fmt.Sprintf("%+v", newViewReq)
-	s.Log = append(s.Log, requestStr)
 	s.NewViewLog = append(s.NewViewLog, requestStr)
 
 	log.Printf("[Node: %s] NewView proposed. Waiting for Accepted messages from backups.", s.NodeId)
@@ -133,7 +132,6 @@ func (s *PaxosServer) NewView(ctx context.Context, request *pb.NewViewRequest) (
 
 	// add to log
 	requestStr := fmt.Sprintf("%+v", request)
-	s.Log = append(s.Log, requestStr)
 
 	// add to New View log
 	s.NewViewLog = append(s.NewViewLog, requestStr)

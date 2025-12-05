@@ -181,6 +181,26 @@ message ResetStateResponse {
   bool success = 1;
 }
 
+// Resharding data migration messages
+message ClientBalanceEntry {
+  string client_id = 1;
+  int64 balance = 2;
+}
+
+message GetAllBalancesRequest {}
+
+message GetAllBalancesResponse {
+  repeated ClientBalanceEntry balances = 1;
+}
+
+message SetBalancesRequest {
+  repeated ClientBalanceEntry balances = 1;
+}
+
+message SetBalancesResponse {
+  bool success = 1;
+}
+
 
 service Paxos {
   rpc Request(ClientRequest) returns (google.protobuf.Empty) {}
@@ -199,11 +219,14 @@ service Paxos {
   
   rpc KillRessurrect(KillRessurrectRequest) returns (google.protobuf.Empty) {}
   rpc PrintDB(PrintDBRequest) returns (PrintDBResponse) {}
-  rpc PrintLog(PrintLogRequest) returns (PrintLogResponse) {}
   rpc PrintView(PrintLogRequest) returns (PrintLogResponse) {}
   rpc PrintBalance(PrintBalanceRequest) returns (PrintBalanceResponse) {}
   rpc KillLeader(KillLeaderRequest) returns (KillLeaderResponse) {}
   rpc ResetState(ResetStateRequest) returns (ResetStateResponse) {}
+  
+  // Resharding data migration RPCs
+  rpc GetAllBalances(GetAllBalancesRequest) returns (GetAllBalancesResponse) {}
+  rpc SetBalances(SetBalancesRequest) returns (SetBalancesResponse) {}
   
   // 2PC RPCs for cross-shard transactions
   rpc TwoPCPrepareRPC(TwoPCPrepare) returns (google.protobuf.Empty) {}

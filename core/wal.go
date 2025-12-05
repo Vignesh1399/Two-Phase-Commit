@@ -53,9 +53,6 @@ func (s *PaxosServer) UndoFromWAL(ctx context.Context, seq int64, clientId strin
 
 	log.Printf("[Node: %s] Undid transaction for %s, restored balance to %d", s.NodeId, clientId, oldBalance)
 
-	// Clean up WAL entry
-	s.RedisClient.Del(ctx, key)
-
 	return nil
 }
 

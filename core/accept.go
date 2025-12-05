@@ -18,8 +18,6 @@ func (s *PaxosServer) Accept(ctx context.Context, request *pb.AcceptRequest) (*e
 		return &emptypb.Empty{}, fmt.Errorf("node %s is dead, cannot process request", s.NodeId)
 	}
 	s.ResetElectionTimer()
-	requestStr := fmt.Sprintf("%+v", request)
-	s.Log = append(s.Log, requestStr)
 
 	if !utils.IsBallotGreaterThanEqual(request.GetBallotNumber(), s.CurrentBallot) {
 		log.Printf("[Node: %s] Rejected ACCEPT: ballot %v is older than promised ballot %v\n", s.NodeId, request.GetBallotNumber(), s.CurrentBallot)
@@ -59,9 +57,6 @@ func (s *PaxosServer) AcceptReply(ctx context.Context, accepted *pb.Accepted) (*
 	if IsDead(s.State) {
 		return &emptypb.Empty{}, fmt.Errorf("node %s is dead, cannot process request", s.NodeId)
 	}
-
-	requestStr := fmt.Sprintf("%+v", accepted)
-	s.Log = append(s.Log, requestStr)
 
 	if s.State != Leader {
 		log.Printf("[Node: %s] Not a leader, ignoring accept reply\n", s.NodeId)

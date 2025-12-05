@@ -49,28 +49,6 @@ func RemoveAllByValue(s []string, value string) []string {
 	return result
 }
 
-func CallPrintLog(nodes []string) {
-	var wg sync.WaitGroup
-	for _, node := range nodes {
-		wg.Go(func() {
-			conn, err := Connect(node)
-			if err != nil {
-				//log.Printf("Failed to connect to node %s: %v", node, err)
-				return
-			}
-			defer conn.Close()
-			client := pb.NewPaxosClient(conn)
-			resp, err := client.PrintLog(context.Background(), &pb.PrintLogRequest{})
-			if err != nil {
-				//log.Printf("Error calling PrintLog on node %s: %v", node, err)
-				return
-			}
-			log.Printf("Log from node (%s):\n%s", node, resp.GetLog())
-		})
-	}
-	wg.Wait()
-}
-
 func CallPrintView(nodes []string) {
 	var wg sync.WaitGroup
 	for _, node := range nodes {

@@ -98,7 +98,6 @@ func main() {
 		NodeId:                     nodeId,
 		Port:                       int64(*port),
 		CurrentBallot:              nil,
-		Log:                        make([]string, 0),
 		State:                      core.Starting,
 		Peers:                      peers,
 		Connections:                connections,

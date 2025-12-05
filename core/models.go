@@ -87,7 +87,6 @@ type PaxosServer struct {
 	NodeId        string
 	Port          int64
 	CurrentBallot *pb.BallotNum
-	Log           []string
 
 	ElectionTimer       *time.Timer
 	State               ServerState

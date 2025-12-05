@@ -17,10 +17,6 @@ func (s *PaxosServer) Prepare(ctx context.Context, request *pb.PrepareRequest) (
 		return &emptypb.Empty{}, fmt.Errorf("node %s is dead, cannot process request", s.NodeId)
 	}
 
-	// add to log
-	requestStr := fmt.Sprintf("%+v", request)
-	s.Log = append(s.Log, requestStr)
-
 	s.LastPrepareReceived = time.Now()
 
 	if s.CurrentBallot == nil || request.GetBallotNumber().GetBallotSequenceNumber() > s.CurrentBallot.BallotSequenceNumber || (request.GetBallotNumber().GetBallotSequenceNumber() == s.CurrentBallot.BallotSequenceNumber && request.GetBallotNumber().GetProcessId() > s.CurrentBallot.GetProcessId()) {
@@ -55,9 +51,6 @@ func (s *PaxosServer) PrepareReply(ctx context.Context, promise *pb.Promise) (*e
 	if IsDead(s.State) {
 		return &emptypb.Empty{}, fmt.Errorf("node %s is dead, cannot process request", s.NodeId)
 	}
-
-	requestStr := fmt.Sprintf("%+v", promise)
-	s.Log = append(s.Log, requestStr)
 
 	if s.State != Candidate {
 		log.Printf("[Node: %s] Not a candidate, ignoring prepare reply\n", s.NodeId)

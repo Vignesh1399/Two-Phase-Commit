@@ -20,10 +20,6 @@ func (s *PaxosServer) Commit(ctx context.Context, request *pb.CommitRequest) (*e
 	}
 	s.ResetElectionTimer()
 
-	// add to log
-	requestStr := fmt.Sprintf("%+v", request)
-	s.Log = append(s.Log, requestStr)
-
 	seq := request.GetSequenceNumber()
 	msg := request.GetMessage()
 	phase := request.GetPhase()

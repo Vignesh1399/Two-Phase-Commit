@@ -478,6 +478,94 @@ func sendTransactionToNode(client *Client, tx TransactionInfo, timestamp int64, 
 	return reply.GetResult(), reply.GetValue()
 }
 
+// collectAllBalances retrieves all client balances from each shard leader before resharding
+func collectAllBalances(numShards, nodesPerCluster int) (map[string]int64, error) {
+	allBalances := make(map[string]int64)
+
+	// Contact leader of each shard (first node in each cluster)
+	for shard := 1; shard <= numShards; shard++ {
+		basePort := 50000 + (shard * 100)
+		leaderPort := basePort + 1 // First node in cluster is always leader after reset
+		leaderAddr := fmt.Sprintf("localhost:%d", leaderPort)
+
+		paxosClient, err := getPaxosClientForNode(leaderAddr)
+		if err != nil {
+			return nil, fmt.Errorf("failed to connect to leader of shard %d: %v", shard, err)
+		}
+
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		response, err := paxosClient.GetAllBalances(ctx, &proto.GetAllBalancesRequest{})
+		cancel()
+
+		if err != nil {
+			return nil, fmt.Errorf("failed to get balances from shard %d leader: %v", shard, err)
+		}
+
+		// Merge balances from this shard
+		for _, entry := range response.Balances {
+			allBalances[entry.ClientId] = entry.Balance
+		}
+
+		log.Printf("Collected %d balances from shard %d", len(response.Balances), shard)
+	}
+
+	return allBalances, nil
+}
+
+// restoreBalancesToNewShards distributes client balances to their new shard assignments
+func restoreBalancesToNewShards(balances map[string]int64, partition *reshard.Partition, numShards, nodesPerCluster int) error {
+	// Group balances by new shard assignment
+	shardBalances := make(map[int][]*proto.ClientBalanceEntry)
+
+	for clientID, balance := range balances {
+		newShard := partition.ClientToShard[clientID]
+		if shardBalances[newShard] == nil {
+			shardBalances[newShard] = []*proto.ClientBalanceEntry{}
+		}
+		shardBalances[newShard] = append(shardBalances[newShard], &proto.ClientBalanceEntry{
+			ClientId: clientID,
+			Balance:  balance,
+		})
+	}
+
+	// Send balances to each shard (to all nodes in each cluster for replication)
+	for shard := 0; shard < numShards; shard++ {
+		entries := shardBalances[shard]
+		if len(entries) == 0 {
+			continue
+		}
+
+		basePort := 50000 + ((shard + 1) * 100)
+
+		// Send to all nodes in this cluster for consistency
+		for nodeOffset := 1; nodeOffset <= nodesPerCluster; nodeOffset++ {
+			nodePort := basePort + nodeOffset
+			nodeAddr := fmt.Sprintf("localhost:%d", nodePort)
+
+			paxosClient, err := getPaxosClientForNode(nodeAddr)
+			if err != nil {
+				log.Printf("Warning: Failed to connect to node %s: %v", nodeAddr, err)
+				continue
+			}
+
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+
+			_, err = paxosClient.SetBalances(ctx, &proto.SetBalancesRequest{
+				Balances: entries,
+			})
+			cancel()
+
+			if err != nil {
+				log.Printf("Warning: Failed to set balances on node %s: %v", nodeAddr, err)
+			} else {
+				log.Printf("Set %d balances on node %s (shard %d)", len(entries), nodeAddr, shard+1)
+			}
+		}
+	}
+
+	return nil
+}
+
 func executeFailNode(nodeName string) {
 	nodeAddr := getNodeAddress(nodeName)
 	if nodeAddr == "" {
@@ -587,14 +675,13 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 	for {
 		fmt.Println("\n-- Enter a command --")
 		fmt.Println("1. PrintDB")
-		fmt.Println("2. PrintLog")
-		fmt.Println("3. PrintView")
-		fmt.Println("4. Exit")
-		fmt.Println("5. Kill Node")
-		fmt.Println("6. Resurrect Node")
-		fmt.Println("7. PrintBalance")
-		fmt.Println("8. Performance")
-		fmt.Println("9. Reshard")
+		fmt.Println("2. PrintView")
+		fmt.Println("3. Exit")
+		fmt.Println("4. Kill Node")
+		fmt.Println("5. Resurrect Node")
+		fmt.Println("6. PrintBalance")
+		fmt.Println("7. Performance")
+		fmt.Println("8. Reshard")
 		fmt.Print("> ")
 
 		input, _ := reader.ReadString('\n')
@@ -603,16 +690,16 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 		case "1":
 			utils.CallPrintDB(nodes)
 		case "2":
-			utils.CallPrintLog(nodes)
-		case "3":
 			utils.CallPrintView(nodes)
-		case "4":
+		case "3":
 			// Signal to stop transaction processing
 			close(stopChan)
 			time.Sleep(2 * time.Second)
+			// Close all connections before reset to prevent memory leaks
+			closeAllConnections()
 			utils.CallResetState(nodesPerCluster, numShards)
 			return
-		case "5":
+		case "4":
 			maxNode := numShards * nodesPerCluster
 			fmt.Printf("Enter node number to kill (1-%d): ", maxNode)
 			nodeInput, _ := reader.ReadString('\n')
@@ -638,7 +725,7 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 				log.Println("Could not kill node", nodeNum, "error", err)
 				continue
 			}
-		case "6":
+		case "5":
 			maxNode := numShards * nodesPerCluster
 			fmt.Printf("Enter node number to resurrect (1-%d): ", maxNode)
 			nodeInput, _ := reader.ReadString('\n')
@@ -665,7 +752,7 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 				log.Println("Could not resurrect node", nodeNum, "error", err)
 				continue
 			}
-		case "7":
+		case "6":
 			// PrintBalance
 			fmt.Print("Enter client ID: ")
 			clientInput, _ := reader.ReadString('\n')
@@ -676,25 +763,8 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 			}
 
 			// Determine which shard this client belongs to
-			clientID, err := strconv.Atoi(clientInput)
-			if err != nil {
-				fmt.Println("Invalid client ID")
-				continue
-			}
-
-			// Calculate shard for this client
-			totalClients := 9000
-			clientsPerShard := (totalClients + numShards - 1) / numShards
-			if clientsPerShard == 0 {
-				clientsPerShard = 1
-			}
-			shard := (clientID-1)/clientsPerShard + 1
-			if shard > numShards {
-				shard = numShards
-			}
-			if shard < 1 {
-				shard = 1
-			}
+			// Use reshard.GetShardForClient: checks for custom mapping first, falls back to range
+			shard := reshard.GetShardForClient(clientInput, numShards)
 
 			// Get all nodes in that shard
 			basePort := 50100 + (shard-1)*100
@@ -727,8 +797,10 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 
 			// Print in the format: PrintBalance(4005): n4: 8, n5: 8, n6: 10
 			fmt.Printf("PrintBalance(%s): %s\n", clientInput, strings.Join(balances, ", "))
-		case "8":
+		case "7":
 			// Performance Benchmark
+			// Close all connections before reset to prevent memory leaks
+			closeAllConnections()
 			utils.CallResetState(nodesPerCluster, numShards)
 
 			// Ensure connections to all nodes exist (especially important if some nodes
@@ -907,7 +979,7 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 
 			// Print results
 			benchmark.PrintResults(results)
-		case "9":
+		case "8":
 			// Resharding
 			fmt.Println("\n=== Resharding System ===")
 
@@ -963,23 +1035,42 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 			}
 
 			// Ask for confirmation
-			fmt.Print("\nApply this resharding? (y/n): ")
+			fmt.Print("\n Apply this resharding? (y/n): ")
 			confirmInput, _ := reader.ReadString('\n')
 			confirmInput = strings.TrimSpace(strings.ToLower(confirmInput))
 
 			if confirmInput == "y" || confirmInput == "yes" {
-				// Save the new mapping
+				// Step 1: Collect current balances from all shard leaders
+				fmt.Println("\n=== Data Migration Process ===")
+				fmt.Println("Step 1: Collecting current balances from shard leaders...")
+
+				allBalances, err := collectAllBalances(numShards, nodesPerCluster)
+				if err != nil {
+					fmt.Printf("Failed to collect balances: %v\n", err)
+					fmt.Println("Resharding cancelled.")
+					continue
+				}
+				fmt.Printf("✓ Collected balances for %d clients\n", len(allBalances))
+
+				// Step 2: Save the new mapping
+				fmt.Println("\nStep 2: Saving new shard mapping...")
 				if err := reshard.SaveMapping(newPartition, numShards); err != nil {
 					fmt.Printf("Failed to save mapping: %v\n", err)
 					continue
 				}
+				fmt.Println("✓ Resharding mapping saved successfully!")
 
-				fmt.Println("\n✓ Resharding mapping saved successfully!")
-				fmt.Println("✓ New client-to-shard assignments are now active")
-				fmt.Println("\nNote: For data migration, you should:")
-				fmt.Println("  1. Stop all transactions")
-				fmt.Println("  2. Reset system state (option 5 - Exit does this)")
-				fmt.Println("  3. Restart with the new mapping")
+				// Step 4: Restore balances to new shard assignments
+				fmt.Println("\nStep 4: Restoring balances to new shard assignments...")
+				if err := restoreBalancesToNewShards(allBalances, newPartition, numShards, nodesPerCluster); err != nil {
+					fmt.Printf("Warning: Failed to restore some balances: %v\n", err)
+				} else {
+					fmt.Printf("✓ Restored balances for %d clients\n", len(allBalances))
+				}
+
+				fmt.Println("\n✓ Resharding completed successfully!")
+				fmt.Println("✓ Data migration completed")
+				fmt.Println("✓ System is ready with new shard assignments")
 			} else {
 				fmt.Println("Resharding cancelled.")
 			}

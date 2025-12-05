@@ -19,9 +19,6 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 		return &emptypb.Empty{}, fmt.Errorf("node %s is dead, cannot process request", s.NodeId)
 	}
 
-	requestStr := fmt.Sprintf("%+v", request)
-	s.Log = append(s.Log, requestStr)
-
 	if s.State == Starting {
 		log.Printf("[Node %s State is starting]", s.NodeId)
 		s.Mu.Unlock()
