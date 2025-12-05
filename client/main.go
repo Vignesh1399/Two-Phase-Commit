@@ -865,7 +865,7 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 				}
 			}
 
-			fmt.Println("\n=== Performance Benchmark Configuration ===")
+			fmt.Println("\n--- Performance Benchmark Configuration ---")
 
 			// Ask if user wants to generate new workload
 			fmt.Print("Generate new workload? (y/n, default: n): ")
@@ -1044,7 +1044,7 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 			shardLeadersMu.Unlock()
 		case "8":
 			// Resharding
-			fmt.Println("\n=== Resharding System ===")
+			fmt.Println("\n--- Resharding System ---")
 
 			// Ask for window size
 			fmt.Print("Enter number of recent transactions to analyze (default: 200): ")
@@ -1104,8 +1104,8 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 
 			if confirmInput == "y" || confirmInput == "yes" {
 				// Step 1: Collect current balances from all shard leaders
-				fmt.Println("\n=== Data Migration Process ===")
-				fmt.Println("Step 1: Collecting current balances from shard leaders...")
+				fmt.Println("\n--- Data Migration Process ---")
+				fmt.Println("Step 1: Collecting current balances from shard leaders..")
 
 				allBalances, err := collectAllBalances(numShards, nodesPerCluster)
 				if err != nil {
@@ -1113,7 +1113,7 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 					fmt.Println("Resharding cancelled.")
 					continue
 				}
-				fmt.Printf("✓ Collected balances for %d clients\n", len(allBalances))
+				fmt.Printf("Collected balances for %d clients\n", len(allBalances))
 
 				// Step 2: Save the new mapping
 				fmt.Println("\nStep 2: Saving new shard mapping...")
@@ -1121,7 +1121,7 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 					fmt.Printf("Failed to save mapping: %v\n", err)
 					continue
 				}
-				fmt.Println("✓ Resharding mapping saved successfully!")
+				fmt.Println("Resharding mapping saved successfully!")
 
 				// Step 4: Restore balances to new shard assignments
 				fmt.Println("\nStep 4: Restoring balances to new shard assignments...")
@@ -1131,9 +1131,9 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 					fmt.Printf("✓ Restored balances for %d clients\n", len(allBalances))
 				}
 
-				fmt.Println("\n✓ Resharding completed successfully!")
-				fmt.Println("✓ Data migration completed")
-				fmt.Println("✓ System is ready with new shard assignments")
+				fmt.Println("\nResharding completed successfully!")
+				fmt.Println("Data migration completed")
+				fmt.Println("System is ready with new shard assignments")
 			} else {
 				fmt.Println("Resharding cancelled.")
 			}

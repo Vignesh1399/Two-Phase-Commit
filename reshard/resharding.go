@@ -305,7 +305,7 @@ func GetCurrentPartition(requests []RequestRecord, numShards int) *Partition {
 
 // PrintPartitionStats prints statistics about a partition
 func PrintPartitionStats(partition *Partition, label string) {
-	fmt.Printf("\n=== %s ===\n", label)
+	fmt.Printf("\n--- %s ---\n", label)
 	fmt.Printf("Total Clients: %d\n", len(partition.ClientToShard))
 	fmt.Printf("Shard Sizes:\n")
 	for shard := 0; shard < len(partition.ShardSizes); shard++ {
