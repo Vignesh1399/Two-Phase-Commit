@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	pb "paxos/proto"
+	"strconv"
 	"time"
 
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -161,6 +162,35 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 				// Return success but don't process - transaction is skipped
 				return &emptypb.Empty{}, nil
 			}
+
+			// OPTIMIZATION: If not locked and is leader, return read result immediately
+			// without going through Paxos consensus (reads don't modify state)
+			balanceStr, err := s.RedisClient.Get(ctx, fromClient).Result()
+			var currentBalance int64 = 10 // Default
+			if err == nil {
+				currentBalance, _ = strconv.ParseInt(balanceStr, 10, 64)
+			}
+
+			// Reply directly to client
+			replyAddr := request.GetReplyAddress()
+			if replyAddr != "" {
+				if client, ok := s.getReplyClient(replyAddr); ok {
+					reply := &pb.ClientReply{
+						BallotNumber: s.CurrentBallot,
+						Timestamp:    request.GetTimestamp(),
+						ClientId:     request.GetClientId(),
+						Result:       true,
+						Value:        fmt.Sprintf("%d", currentBalance),
+					}
+					_, err := client.Reply(context.Background(), reply)
+					if err != nil {
+						log.Printf("[Node: %s] Failed to send read reply: %v", s.NodeId, err)
+					}
+				}
+			}
+
+			log.Printf("[Node: %s] READ (fast-path) for %s: %d", s.NodeId, fromClient, currentBalance)
+			return &emptypb.Empty{}, nil
 		} else {
 			// Transfer operation - need locks on both sender and receiver
 			if s.IsLocked(fromClient) || s.IsLocked(toClient) {

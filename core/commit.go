@@ -203,25 +203,7 @@ func (s *PaxosServer) executeIntraShard(ctx context.Context, seq int64, msg *pb.
 	tx := msg.GetTransaction()
 	fromClient := tx.GetFromClientId()
 
-	if tx.GetOp() == pb.OpType_READ {
-		// Get Balance
-		balanceStr, err := s.RedisClient.Get(ctx, fromClient).Result()
-		var currentBalance int64 = 0
-		switch err {
-		case redis.Nil:
-			currentBalance = 10 // Default
-		case nil:
-			currentBalance, _ = strconv.ParseInt(balanceStr, 10, 64)
-		default:
-			return "", false, fmt.Errorf("failed to read balance for %s: %v", fromClient, err)
-		}
-
-		// Persist execution state
-		s.IdempotencyMu.Lock()
-		s.IdempotencyTable[idempotencyKey] = "done"
-		s.IdempotencyMu.Unlock()
-		return fmt.Sprintf("%d", currentBalance), true, nil
-	}
+	// NOTE: READ operations are handled via fast-path in request.go and never reach here
 
 	// Transfer
 	balanceStr, err := s.RedisClient.Get(ctx, fromClient).Result()
