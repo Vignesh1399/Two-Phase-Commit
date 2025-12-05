@@ -319,6 +319,18 @@ func (s *PaxosServer) executePrepare(ctx context.Context, seq int64, msg *pb.Cli
 		}
 	}
 
+	// Try to acquire lock if not already held
+	// Leader nodes may have already acquired lock in Request handler, follower nodes acquire it here
+	if !s.IsLocked(targetClient) {
+		if !s.TryAcquireLock(targetClient) {
+			log.Printf("[Node: %s] Failed to acquire lock on %s during PREPARE (locked by another transaction)", s.NodeId, targetClient)
+			return "Failed", false, fmt.Errorf("failed to acquire lock on %s", targetClient)
+		}
+		log.Printf("[Node: %s] Lock acquired on %s for seq %d", s.NodeId, targetClient, seq)
+	} else {
+		log.Printf("[Node: %s] Lock already held on %s for seq %d (leader node)", s.NodeId, targetClient, seq)
+	}
+
 	// 2. Check Balance & Record WAL (only for sender)
 	if isSender {
 		balanceStr, err := s.RedisClient.Get(ctx, targetClient).Result()
@@ -447,8 +459,10 @@ func (s *PaxosServer) executeCommit(ctx context.Context, seq int64, msg *pb.Clie
 	// 1. Clear WAL
 	s.ClearWAL(ctx, seq)
 
-	// 2. Release Lock
-	s.ReleaseLock(targetClient)
+	// 2. Release Lock (if held)
+	if s.IsLocked(targetClient) {
+		s.ReleaseLock(targetClient)
+	}
 
 	// 3. Set Idempotency Key (Transaction Completed)
 	s.IdempotencyMu.Lock()
