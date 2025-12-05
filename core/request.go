@@ -45,13 +45,16 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 	// For read operations, toClient is empty, so treat as intra-shard
 	isReadOnly := tx.GetOp() == pb.OpType_READ
 
-	// Cross-shard transaction (only for TRANSFER operations)
 	if !isReadOnly && fromShard != toShard {
-		// Check idempotency
+		// Check idempotency using in-memory map
 		idempotencyKey := fmt.Sprintf("tx_id:%s_%d", request.GetClientId(), request.GetTimestamp())
-		_, err := s.RedisClient.Get(ctx, idempotencyKey).Result()
-		if err == nil {
-			log.Printf("[Node: %s] Detected duplicate cross-shard request (key: %s)", s.NodeId, idempotencyKey)
+
+		s.IdempotencyMu.RLock()
+		status, exists := s.IdempotencyTable[idempotencyKey]
+		s.IdempotencyMu.RUnlock()
+
+		if exists {
+			log.Printf("[Node: %s] Detected duplicate cross-shard request (key: %s, status: %s)", s.NodeId, idempotencyKey, status)
 
 			// Reply with "Duplicate" to client
 			replyAddr := request.GetReplyAddress()
@@ -124,6 +127,32 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 	}
 
 	if isIntraShard {
+		// Check idempotency for intra-shard transactions
+		idempotencyKey := fmt.Sprintf("tx_id:%s_%d", request.GetClientId(), request.GetTimestamp())
+
+		s.IdempotencyMu.RLock()
+		status, exists := s.IdempotencyTable[idempotencyKey]
+		s.IdempotencyMu.RUnlock()
+
+		if exists {
+			log.Printf("[Node: %s] Detected duplicate intra-shard request (key: %s, status: %s)", s.NodeId, idempotencyKey, status)
+
+			// Reply with "Duplicate" to client
+			replyAddr := request.GetReplyAddress()
+			if replyAddr != "" {
+				if client, ok := s.getReplyClient(replyAddr); ok {
+					reply := &pb.ClientReply{
+						Timestamp: request.GetTimestamp(),
+						ClientId:  request.GetClientId(),
+						Result:    true,
+						Value:     "Duplicate",
+					}
+					client.Reply(context.Background(), reply)
+				}
+			}
+			return &emptypb.Empty{}, nil
+		}
+
 		// Intra-shard transaction - check locks before processing
 		if tx.GetOp() == pb.OpType_READ {
 			// Read operation - only need lock on sender
