@@ -526,11 +526,17 @@ func sendTransactionToNode(client *Client, tx TransactionInfo, timestamp int64, 
 func collectAllBalances(numShards, nodesPerCluster int) (map[string]int64, error) {
 	allBalances := make(map[string]int64)
 
-	// Contact leader of each shard (first node in each cluster)
+	// Contact leader of each shard (use tracked leaders instead of assuming first node)
 	for shard := 1; shard <= numShards; shard++ {
-		basePort := 50000 + (shard * 100)
-		leaderPort := basePort + 1 // First node in cluster is always leader after reset
-		leaderAddr := fmt.Sprintf("localhost:%d", leaderPort)
+		shardLeadersMu.RLock()
+		leaderAddr := shardLeaders[shard]
+		shardLeadersMu.RUnlock()
+
+		// Fallback to first node if no leader is tracked
+		if leaderAddr == "" {
+			basePort := 50000 + (shard * 100)
+			leaderAddr = fmt.Sprintf("localhost:%d", basePort+1)
+		}
 
 		paxosClient, err := getPaxosClientForNode(leaderAddr)
 		if err != nil {
@@ -742,6 +748,7 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 			// Close all connections before reset to prevent memory leaks
 			closeAllConnections()
 			utils.CallResetState(nodesPerCluster, numShards)
+			initShardLeaders() // Reset shard leaders to default after reset
 			return
 		case "4":
 			maxNode := numShards * nodesPerCluster
@@ -846,6 +853,7 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 			// Close all connections before reset to prevent memory leaks
 			closeAllConnections()
 			utils.CallResetState(nodesPerCluster, numShards)
+			initShardLeaders() // Reset shard leaders to default after reset
 
 			// Ensure connections to all nodes exist (especially important if some nodes
 			// were in dead state initially and didn't have connections established)
@@ -1023,6 +1031,17 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 
 			// Print results
 			benchmark.PrintResults(results)
+
+			// Update main's shard leaders with benchmark's learned leaders
+			benchmarkLeaders := benchmark.GetShardLeaders()
+			shardLeadersMu.Lock()
+			for shard, leader := range benchmarkLeaders {
+				if shardLeaders[shard] != leader {
+					log.Printf("Syncing shard %d leader from benchmark: %s -> %s", shard, shardLeaders[shard], leader)
+					shardLeaders[shard] = leader
+				}
+			}
+			shardLeadersMu.Unlock()
 		case "8":
 			// Resharding
 			fmt.Println("\n=== Resharding System ===")
@@ -1279,6 +1298,7 @@ func main() {
 	defer reshard.CloseTracker()
 
 	utils.CallResetState(nodesPerCluster, numShards)
+	initShardLeaders() // Reset shard leaders to default after reset
 
 	for _, transactionSet := range transactionSets {
 		fmt.Printf("Press 'y' to process Set %s, or 'n' to exit, or 's' to skip: ", transactionSet.id)

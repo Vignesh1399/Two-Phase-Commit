@@ -461,3 +461,14 @@ func getShardID(clientID string, numShards int) int {
 	// Use resharded mapping if available, otherwise falls back to range-based
 	return reshard.GetShardForClient(clientID, numShards)
 }
+
+// GetShardLeaders returns a copy of the current shard leaders map
+func GetShardLeaders() map[int]string {
+	shardLeadersMu.RLock()
+	defer shardLeadersMu.RUnlock()
+	result := make(map[int]string)
+	for k, v := range shardLeaders {
+		result[k] = v
+	}
+	return result
+}
