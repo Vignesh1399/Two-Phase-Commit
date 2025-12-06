@@ -1068,6 +1068,7 @@ func (x *KillRessurrectRequest) GetAlive() bool {
 
 type PrintDBRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	ClientIds     []string               `protobuf:"bytes,1,rep,name=client_ids,json=clientIds,proto3" json:"client_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1100,6 +1101,13 @@ func (x *PrintDBRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use PrintDBRequest.ProtoReflect.Descriptor instead.
 func (*PrintDBRequest) Descriptor() ([]byte, []int) {
 	return file_proto_paxos_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *PrintDBRequest) GetClientIds() []string {
+	if x != nil {
+		return x.ClientIds
+	}
+	return nil
 }
 
 type PrintDBResponse struct {
@@ -2113,8 +2121,10 @@ const file_proto_paxos_proto_rawDesc = "" +
 	"\x10HeartBeatRequest\"\x13\n" +
 	"\x11HeartBeatResponse\"-\n" +
 	"\x15KillRessurrectRequest\x12\x14\n" +
-	"\x05alive\x18\x01 \x01(\bR\x05alive\"\x10\n" +
-	"\x0ePrintDBRequest\",\n" +
+	"\x05alive\x18\x01 \x01(\bR\x05alive\"/\n" +
+	"\x0ePrintDBRequest\x12\x1d\n" +
+	"\n" +
+	"client_ids\x18\x01 \x03(\tR\tclientIds\",\n" +
 	"\x0fPrintDBResponse\x12\x19\n" +
 	"\bdb_state\x18\x01 \x01(\tR\adbState\"\x11\n" +
 	"\x0fPrintLogRequest\"$\n" +

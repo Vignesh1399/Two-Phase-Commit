@@ -6,8 +6,6 @@ import (
 	"log"
 	"os"
 	pb "paxos/proto"
-	"paxos/reshard"
-	"strconv"
 	"sync"
 	"time"
 
@@ -19,39 +17,42 @@ func (s *PaxosServer) PrintDB(ctx context.Context, request *pb.PrintDBRequest) (
 	shardId := s.GetNodeShardID(int(s.Port))
 	numShards := s.NumShards
 	redisClient := s.RedisClient
+	nodeId := s.NodeId
 	s.Mu.RUnlock()
 
 	if shardId == 0 || shardId > numShards {
-		return &pb.PrintDBResponse{DbState: "Unknown Shard"}, nil
+		return &pb.PrintDBResponse{DbState: fmt.Sprintf("[%s] Unknown Shard\n", nodeId)}, nil
 	}
 
-	totalClients := reshard.GetConfig().TotalClients
+	clientIds := request.GetClientIds()
+	if len(clientIds) == 0 {
+		return &pb.PrintDBResponse{DbState: fmt.Sprintf("[%s] No clients specified\n", nodeId)}, nil
+	}
+
 	type clientBalance struct {
-		id      int
+		id      string
 		balance string
 	}
-	resultChan := make(chan clientBalance, totalClients)
+	resultChan := make(chan clientBalance, len(clientIds))
 	var wg sync.WaitGroup
 
-	for clientId := 1; clientId <= totalClients; clientId++ {
-		clientIdStr := strconv.Itoa(clientId)
+	for _, clientIdStr := range clientIds {
 		if s.GetShardID(clientIdStr) == shardId {
 			wg.Add(1)
-			go func(cid int, cidStr string) {
+			go func(cidStr string) {
 				defer wg.Done()
 				balanceStr, err := redisClient.Get(ctx, cidStr).Result()
 
 				if err == redis.Nil {
-					resultChan <- clientBalance{id: cid, balance: "10"}
+					resultChan <- clientBalance{id: cidStr, balance: "10"}
 					return
 				}
 				if err != nil {
-					log.Printf("Error getting balance for client '%s': %v", cidStr, err)
-					resultChan <- clientBalance{id: cid, balance: "ERROR"}
+					resultChan <- clientBalance{id: cidStr, balance: "ERROR"}
 					return
 				}
-				resultChan <- clientBalance{id: cid, balance: balanceStr}
-			}(clientId, clientIdStr)
+				resultChan <- clientBalance{id: cidStr, balance: balanceStr}
+			}(clientIdStr)
 		}
 	}
 
@@ -60,23 +61,24 @@ func (s *PaxosServer) PrintDB(ctx context.Context, request *pb.PrintDBRequest) (
 		close(resultChan)
 	}()
 
-	results := make(map[int]string)
+	results := make(map[string]string)
 	for result := range resultChan {
 		results[result.id] = result.balance
 	}
+
 	var dbState string
-	for clientId := 1; clientId <= totalClients; clientId++ {
-		if balance, ok := results[clientId]; ok {
-			clientKey := strconv.Itoa(clientId)
-			dbState += fmt.Sprintf("Client '%s': Balance = %s\n", clientKey, balance)
+	for _, clientIdStr := range clientIds {
+		if balance, ok := results[clientIdStr]; ok {
+			dbState += fmt.Sprintf("Client '%s': Balance = %s\n", clientIdStr, balance)
 		}
 	}
 
-	filename := fmt.Sprintf("logs/db_state_%d.txt", s.Port)
-	err := os.WriteFile(filename, []byte(dbState), 0644)
-	if err != nil {
-		log.Printf("Error writing DB state to file: %v", err)
+	if len(results) == 0 {
+		dbState = fmt.Sprintf("[%s] (no clients in this shard)\n", nodeId)
 	}
+
+	filename := fmt.Sprintf("logs/db_state_%d.txt", s.Port)
+	os.WriteFile(filename, []byte(dbState), 0644)
 
 	return &pb.PrintDBResponse{DbState: filename}, nil
 }

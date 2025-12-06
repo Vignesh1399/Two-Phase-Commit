@@ -711,7 +711,7 @@ func configureLiveNodes(liveNodes []string) {
 	}
 }
 
-func examineNodes(nodes []string, stopChan chan<- struct{}) {
+func examineNodes(nodes []string, clientIds []string, stopChan chan<- struct{}) {
 	reader := bufio.NewReader(os.Stdin)
 	for {
 		fmt.Println("\n-- Enter a command --")
@@ -729,7 +729,12 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 		input = strings.TrimSpace(input)
 		switch input {
 		case "1":
-			utils.CallPrintDB(nodes)
+			benchmarkClients := benchmark.GetBenchmarkClients()
+			if len(benchmarkClients) > 0 {
+				utils.CallPrintDB(nodes, benchmarkClients)
+			} else {
+				utils.CallPrintDB(nodes, clientIds)
+			}
 		case "2":
 			utils.CallPrintView(nodes)
 		case "3":
@@ -737,6 +742,7 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 			close(stopChan)
 			time.Sleep(2 * time.Second)
 			closeAllConnections()
+			benchmark.ClearBenchmarkClients()
 			utils.CallResetState(nodesPerCluster, numShards)
 			initShardLeaders()
 			return
@@ -1011,6 +1017,8 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 
 			benchmark.PrintResults(results)
 
+			log.Printf("Benchmark used %d unique clients", len(benchmark.GetBenchmarkClients()))
+
 			benchmarkLeaders := benchmark.GetShardLeaders()
 			shardLeadersMu.Lock()
 			for shard, leader := range benchmarkLeaders {
@@ -1279,11 +1287,27 @@ func main() {
 				configureLiveNodes(transactionSet.liveNodes)
 			}
 
+			clientIdSet := make(map[string]bool)
+			for _, cmd := range transactionSet.commands {
+				if cmd.Type == CmdTransaction {
+					if cmd.TxInfo.fromId != "" {
+						clientIdSet[cmd.TxInfo.fromId] = true
+					}
+					if cmd.TxInfo.toId != "" {
+						clientIdSet[cmd.TxInfo.toId] = true
+					}
+				}
+			}
+			clientIds := make([]string, 0, len(clientIdSet))
+			for clientId := range clientIdSet {
+				clientIds = append(clientIds, clientId)
+			}
+
 			stopChan := make(chan struct{})
 
 			go executeCommands(transactionSet, clients, stopChan)
 
-			examineNodes(nodes, stopChan)
+			examineNodes(nodes, clientIds, stopChan)
 
 		} else if strings.ToLower(input) == "s" {
 			log.Printf("Skipping Set %s\n", transactionSet.id)

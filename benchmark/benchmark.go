@@ -40,6 +40,9 @@ var timestampCounter int64
 var (
 	shardLeaders   map[int]string
 	shardLeadersMu sync.RWMutex
+
+	benchmarkClients   map[string]bool
+	benchmarkClientsMu sync.RWMutex
 )
 
 func getUniqueTimestamp() int64 {
@@ -231,6 +234,19 @@ func RunBenchmark(
 	}
 
 	log.Printf("Loaded %d transactions from CSV", len(transactions))
+
+	benchmarkClientsMu.Lock()
+	benchmarkClients = make(map[string]bool)
+	for _, tx := range transactions {
+		if tx.FromID != "" {
+			benchmarkClients[tx.FromID] = true
+		}
+		if tx.ToID != "" {
+			benchmarkClients[tx.ToID] = true
+		}
+	}
+	benchmarkClientsMu.Unlock()
+	log.Printf("Tracking %d unique clients for PrintDB", len(benchmarkClients))
 
 	// Initialize transaction tracker for resharding
 	if err := reshard.InitializeTracker(); err != nil {
@@ -471,4 +487,20 @@ func GetShardLeaders() map[int]string {
 		result[k] = v
 	}
 	return result
+}
+
+func GetBenchmarkClients() []string {
+	benchmarkClientsMu.RLock()
+	defer benchmarkClientsMu.RUnlock()
+	result := make([]string, 0, len(benchmarkClients))
+	for clientId := range benchmarkClients {
+		result = append(result, clientId)
+	}
+	return result
+}
+
+func ClearBenchmarkClients() {
+	benchmarkClientsMu.Lock()
+	defer benchmarkClientsMu.Unlock()
+	benchmarkClients = make(map[string]bool)
 }

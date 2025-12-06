@@ -71,8 +71,7 @@ func CallPrintView(nodes []string) {
 	wg.Wait()
 }
 
-func CallPrintDB(nodes []string) {
-
+func CallPrintDB(nodes []string, clientIds []string) {
 	var wg sync.WaitGroup
 	for _, node := range nodes {
 		wg.Go(func() {
@@ -83,7 +82,9 @@ func CallPrintDB(nodes []string) {
 			}
 			defer conn.Close()
 			client := pb.NewPaxosClient(conn)
-			resp, err := client.PrintDB(context.Background(), &pb.PrintDBRequest{})
+			resp, err := client.PrintDB(context.Background(), &pb.PrintDBRequest{
+				ClientIds: clientIds,
+			})
 			if err != nil {
 				return
 			}
