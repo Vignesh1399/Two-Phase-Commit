@@ -108,6 +108,45 @@ func (s *PaxosServer) AcceptReply(ctx context.Context, accepted *pb.Accepted) (*
 		// Determine if we're coordinator or participant
 		isCoordinator := fromShard == myShard
 
+		// EVENTUAL CONSISTENCY: Send early reply when quorum is reached
+		// For INTRA_SHARD and COMMIT phases, send reply immediately without waiting for execution
+		// Only applies when client requests EVENTUAL consistency
+		if (phase == pb.TwoPCPhase_INTRA_SHARD || phase == pb.TwoPCPhase_COMMIT) &&
+			tx.GetConsistencyLevel() == pb.ConsistencyLevel_EVENTUAL {
+			replyAddr := msg.GetReplyAddress()
+			if replyAddr != "" {
+				// Clean up ExecWaiters to prevent duplicate reply from waitForConsensusAndReply
+				if s.ExecWaiters != nil {
+					if ch, ok := s.ExecWaiters[seq]; ok {
+						close(ch)
+						delete(s.ExecWaiters, seq)
+					}
+				}
+
+				// Send early reply to client
+				go func() {
+					client, ok := s.getReplyClient(replyAddr)
+					if !ok {
+						log.Printf("[Node: %s] No reply client for %s", s.NodeId, replyAddr)
+						return
+					}
+					reply := &pb.ClientReply{
+						BallotNumber: s.CurrentBallot,
+						Timestamp:    msg.GetTimestamp(),
+						ClientId:     msg.GetClientId(),
+						Result:       true,
+						Value:        "Accepted", // Early reply before execution completes
+					}
+					_, err := client.Reply(context.Background(), reply)
+					if err != nil {
+						log.Printf("[Node: %s] Failed to send early reply: %v", s.NodeId, err)
+					} else {
+						log.Printf("[Node: %s] EVENTUAL CONSISTENCY: Sent early reply for seq %d phase %v", s.NodeId, seq, phase)
+					}
+				}()
+			}
+		}
+
 		switch phase {
 		case pb.TwoPCPhase_COMMIT:
 			if isCoordinator {
