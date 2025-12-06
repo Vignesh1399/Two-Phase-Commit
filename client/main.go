@@ -729,12 +729,7 @@ func examineNodes(nodes []string, clientIds []string, stopChan chan<- struct{}) 
 		input = strings.TrimSpace(input)
 		switch input {
 		case "1":
-			benchmarkClients := benchmark.GetBenchmarkClients()
-			if len(benchmarkClients) > 0 {
-				utils.CallPrintDB(nodes, benchmarkClients)
-			} else {
-				utils.CallPrintDB(nodes, clientIds)
-			}
+			utils.CallPrintDB(nodes, clientIds)
 		case "2":
 			utils.CallPrintView(nodes)
 		case "3":
@@ -742,7 +737,6 @@ func examineNodes(nodes []string, clientIds []string, stopChan chan<- struct{}) 
 			close(stopChan)
 			time.Sleep(2 * time.Second)
 			closeAllConnections()
-			benchmark.ClearBenchmarkClients()
 			utils.CallResetState(nodesPerCluster, numShards)
 			initShardLeaders()
 			return
@@ -1016,8 +1010,6 @@ func examineNodes(nodes []string, clientIds []string, stopChan chan<- struct{}) 
 			}
 
 			benchmark.PrintResults(results)
-
-			log.Printf("Benchmark used %d unique clients", len(benchmark.GetBenchmarkClients()))
 
 			benchmarkLeaders := benchmark.GetShardLeaders()
 			shardLeadersMu.Lock()
