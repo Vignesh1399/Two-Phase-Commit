@@ -631,7 +631,7 @@ func executeFailNode(nodeName string) {
 		log.Printf("Could not kill node %s (%s): %v", nodeName, nodeAddr, err)
 		return
 	}
-	log.Printf("Killed node %s (%s)", nodeName, nodeAddr)
+	// log.Printf("Killed node %s (%s)", nodeName, nodeAddr)
 }
 
 func executeRecoverNode(nodeName string) {
@@ -657,7 +657,7 @@ func executeRecoverNode(nodeName string) {
 		log.Printf("Could not recover node %s (%s): %v", nodeName, nodeAddr, err)
 		return
 	}
-	log.Printf("Recovered node %s (%s)", nodeName, nodeAddr)
+	// log.Printf("Recovered node %s (%s)", nodeName, nodeAddr)
 }
 
 func configureLiveNodes(liveNodes []string) {
@@ -696,7 +696,7 @@ func configureLiveNodes(liveNodes []string) {
 				Alive: true,
 			})
 			if err == nil {
-				log.Printf("Configured node %s (%s) as alive", nodeName, nodeAddr)
+				// log.Printf("Configured node %s (%s) as alive", nodeName, nodeAddr)
 			}
 		} else {
 			// Node should be dead
@@ -704,7 +704,7 @@ func configureLiveNodes(liveNodes []string) {
 				Alive: false,
 			})
 			if err == nil {
-				log.Printf("Configured node %s (%s) as dead", nodeName, nodeAddr)
+				// log.Printf("Configured node %s (%s) as dead", nodeName, nodeAddr)
 			}
 		}
 		conn.Close()
