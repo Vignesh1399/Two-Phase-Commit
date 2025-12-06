@@ -21,5 +21,4 @@
 **SBU ID:** 116522856
 
 ## TODO
-- cleanup code, resharding prompts
 - Consistency, linearizability, read from leader, strict  - consensus
