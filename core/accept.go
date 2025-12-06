@@ -18,8 +18,6 @@ func (s *PaxosServer) Accept(ctx context.Context, request *pb.AcceptRequest) (*e
 		return &emptypb.Empty{}, fmt.Errorf("node %s is dead, cannot process request", s.NodeId)
 	}
 	s.ResetElectionTimer()
-	requestStr := fmt.Sprintf("%+v", request)
-	s.Log = append(s.Log, requestStr)
 
 	if !utils.IsBallotGreaterThanEqual(request.GetBallotNumber(), s.CurrentBallot) {
 		log.Printf("[Node: %s] Rejected ACCEPT: ballot %v is older than promised ballot %v\n", s.NodeId, request.GetBallotNumber(), s.CurrentBallot)
@@ -99,7 +97,6 @@ func (s *PaxosServer) AcceptReply(ctx context.Context, accepted *pb.Accepted) (*
 			go s.sendCommit(context.Background(), peerAddr, commitReq)
 		}
 
-		// After quorum, send notifications to coordinator/participant based on phase
 		msg := accepted.GetMessage()
 		tx := msg.GetTransaction()
 		fromClient := tx.GetFromClientId()
@@ -107,20 +104,51 @@ func (s *PaxosServer) AcceptReply(ctx context.Context, accepted *pb.Accepted) (*
 		myShard := s.GetNodeShardID(int(s.Port))
 		fromShard := s.GetShardID(fromClient)
 
-		// Determine if we're coordinator or participant
 		isCoordinator := fromShard == myShard
+		if (phase == pb.TwoPCPhase_INTRA_SHARD || phase == pb.TwoPCPhase_COMMIT) &&
+			tx.GetConsistencyLevel() == pb.ConsistencyLevel_EVENTUAL {
+			replyAddr := msg.GetReplyAddress()
+			if replyAddr != "" {
+				if s.ExecWaiters != nil {
+					if ch, ok := s.ExecWaiters[seq]; ok {
+						close(ch)
+						delete(s.ExecWaiters, seq)
+					}
+				}
+
+				// Send early reply to client
+				go func() {
+					client, ok := s.getReplyClient(replyAddr)
+					if !ok {
+						log.Printf("[Node: %s] No reply client for %s", s.NodeId, replyAddr)
+						return
+					}
+					reply := &pb.ClientReply{
+						BallotNumber: s.CurrentBallot,
+						Timestamp:    msg.GetTimestamp(),
+						ClientId:     msg.GetClientId(),
+						Result:       true,
+						Value:        "Accepted",
+					}
+					_, err := client.Reply(context.Background(), reply)
+					if err != nil {
+						log.Printf("[Node: %s] Failed to send early reply: %v", s.NodeId, err)
+					} else {
+						log.Printf("[Node: %s] EVENTUAL CONSISTENCY: Sent early reply for seq %d phase %v", s.NodeId, seq, phase)
+					}
+				}()
+			}
+		}
 
 		switch phase {
 		case pb.TwoPCPhase_COMMIT:
 			if isCoordinator {
-				// We're coordinator, send COMMIT to participant
 				go s.sendCommitToParticipant(msg)
 			} else {
 				go s.sendAckToCoordinator(msg)
 			}
 		case pb.TwoPCPhase_ABORT:
 			if isCoordinator {
-				// We're coordinator, send ABORT to participant
 				go s.sendAbortToParticipant(msg)
 			} else {
 				go s.sendAckToCoordinator(msg)
@@ -128,7 +156,6 @@ func (s *PaxosServer) AcceptReply(ctx context.Context, accepted *pb.Accepted) (*
 		}
 
 		s.Mu.Unlock()
-		// Commit Locally / Trigger Execution
 		s.Commit(context.Background(), commitReq)
 		s.Mu.Lock()
 	}
@@ -139,7 +166,6 @@ func (s *PaxosServer) AcceptReply(ctx context.Context, accepted *pb.Accepted) (*
 func (s *PaxosServer) BroadcastAccept(ctx context.Context, request *pb.AcceptRequest) {
 	s.Mu.Lock()
 
-	// No need to reset state anymore as we use unique keys for each phase
 	key := GetEntryKey(request.SequenceNumber, request.Phase)
 
 	if s.AcceptVotes == nil {
@@ -150,7 +176,6 @@ func (s *PaxosServer) BroadcastAccept(ctx context.Context, request *pb.AcceptReq
 	}
 	s.AcceptVotes[key][s.NodeId] = true
 
-	// Update AllAcceptedEntries for self (Leader) so we have the latest state for NewView
 	s.AllAcceptedEntries[key] = &pb.AcceptLogEntry{
 		AcceptNum: request.BallotNumber,
 		AcceptSeq: request.SequenceNumber,

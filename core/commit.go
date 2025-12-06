@@ -20,10 +20,6 @@ func (s *PaxosServer) Commit(ctx context.Context, request *pb.CommitRequest) (*e
 	}
 	s.ResetElectionTimer()
 
-	// add to log
-	requestStr := fmt.Sprintf("%+v", request)
-	s.Log = append(s.Log, requestStr)
-
 	seq := request.GetSequenceNumber()
 	msg := request.GetMessage()
 	phase := request.GetPhase()
@@ -36,8 +32,6 @@ func (s *PaxosServer) Commit(ctx context.Context, request *pb.CommitRequest) (*e
 	log.Printf("Received commit for sequence number %d, phase %s", seq, phase)
 	log.Println("Storing in buffer")
 
-	// Store as AcceptLogEntry to preserve phase info
-	// Store as AcceptLogEntry to preserve phase info
 	entry := &pb.AcceptLogEntry{
 		AcceptNum: request.BallotNumber,
 		AcceptSeq: seq,
@@ -53,7 +47,6 @@ func (s *PaxosServer) Commit(ctx context.Context, request *pb.CommitRequest) (*e
 	for {
 		nextSeq := s.LastExecSeq + 1
 
-		// Check for INTRA_SHARD
 		keyIntra := GetEntryKey(nextSeq, pb.TwoPCPhase_INTRA_SHARD)
 		if entry, ok := s.Pending[keyIntra]; ok {
 			val, success, err := s.executeTransaction(context.Background(), nextSeq, entry)
@@ -66,7 +59,6 @@ func (s *PaxosServer) Commit(ctx context.Context, request *pb.CommitRequest) (*e
 			s.RequestState[keyIntra] = Executed
 			log.Printf("[Node: %s] Successfully executed and persisted sequence %d (Phase: INTRA_SHARD).", s.NodeId, nextSeq)
 
-			// Notify ExecWaiters
 			if s.ExecWaiters != nil {
 				if ch, ok := s.ExecWaiters[nextSeq]; ok {
 					ch <- ExecutionResult{Success: success, Value: val}
@@ -77,7 +69,6 @@ func (s *PaxosServer) Commit(ctx context.Context, request *pb.CommitRequest) (*e
 			continue
 		}
 
-		// Check for PREPARE
 		keyPrepare := GetEntryKey(nextSeq, pb.TwoPCPhase_PREPARE)
 		if entry, ok := s.Pending[keyPrepare]; ok {
 			if s.RequestState[keyPrepare] != Executed {
@@ -90,13 +81,9 @@ func (s *PaxosServer) Commit(ctx context.Context, request *pb.CommitRequest) (*e
 				s.RequestState[keyPrepare] = Executed
 				s.ExecutionMessage[keyPrepare] = executedMessage
 			}
-			// Don't delete from Pending yet? Actually we can delete if we mark as Executed.
-			// But if we delete, we can't re-execute if needed (idempotency handles re-execution).
-			// Let's delete to keep Pending clean.
 			delete(s.Pending, keyPrepare)
 		}
 
-		// Check for COMMIT or ABORT
 		keyCommit := GetEntryKey(nextSeq, pb.TwoPCPhase_COMMIT)
 		keyAbort := GetEntryKey(nextSeq, pb.TwoPCPhase_ABORT)
 
@@ -127,7 +114,6 @@ func (s *PaxosServer) Commit(ctx context.Context, request *pb.CommitRequest) (*e
 			s.RequestState[finalKey] = Executed
 			log.Printf("[Node: %s] Successfully executed and persisted sequence %d (Phase: %s).", s.NodeId, nextSeq, entryToExecute.Phase)
 
-			// Notify ExecWaiters
 			if s.ExecWaiters != nil {
 				if ch, ok := s.ExecWaiters[nextSeq]; ok {
 					if s.ExecutionMessage[keyPrepare] == "Failure: Insufficient funds" {
@@ -142,8 +128,6 @@ func (s *PaxosServer) Commit(ctx context.Context, request *pb.CommitRequest) (*e
 			continue
 		}
 
-		// If we are here, we either executed PREPARE and are waiting for COMMIT/ABORT,
-		// or we didn't find anything for nextSeq.
 		break
 	}
 	return &emptypb.Empty{}, nil
@@ -155,10 +139,6 @@ func (s *PaxosServer) executeTransaction(ctx context.Context, seq int64, entry *
 
 	idempotencyKey := fmt.Sprintf("tx_id:%s_%d", msg.GetClientId(), msg.GetTimestamp())
 
-	// For 2PC phases, we might execute multiple times (Prepare, Commit), so simple idempotency check
-	// based on ID might be too aggressive if it blocks Commit after Prepare.
-	// However, for now, let's keep it simple and assume different phases have different effects.
-
 	tx := msg.GetTransaction()
 	fromClient := tx.GetFromClientId()
 	toClient := tx.GetToClientId()
@@ -166,26 +146,17 @@ func (s *PaxosServer) executeTransaction(ctx context.Context, seq int64, entry *
 
 	log.Printf("[Node: %s] Executing seq %d (Phase: %s): From %s, To %s, Op %s, Amount %d", s.NodeId, seq, phase, fromClient, toClient, tx.GetOp().String(), amount)
 
-	// Handle different phases
 	switch phase {
 	case pb.TwoPCPhase_INTRA_SHARD:
 		return s.executeIntraShard(ctx, seq, msg, idempotencyKey)
 
 	case pb.TwoPCPhase_PREPARE:
-		// 1. Acquire locks
-		// 2. Check balance
-		// 3. Record WAL
-		// 4. Apply change
 		return s.executePrepare(ctx, seq, msg)
 
 	case pb.TwoPCPhase_COMMIT:
-		// 1. Clear WAL
-		// 2. Release locks
 		return s.executeCommit(ctx, seq, msg)
 
 	case pb.TwoPCPhase_ABORT:
-		// 1. Undo from WAL
-		// 2. Release locks
 		return s.executeAbort(ctx, seq, msg)
 
 	default:
@@ -207,27 +178,6 @@ func (s *PaxosServer) executeIntraShard(ctx context.Context, seq int64, msg *pb.
 	tx := msg.GetTransaction()
 	fromClient := tx.GetFromClientId()
 
-	if tx.GetOp() == pb.OpType_READ {
-		// Get Balance
-		balanceStr, err := s.RedisClient.Get(ctx, fromClient).Result()
-		var currentBalance int64 = 0
-		switch err {
-		case redis.Nil:
-			currentBalance = 10 // Default
-		case nil:
-			currentBalance, _ = strconv.ParseInt(balanceStr, 10, 64)
-		default:
-			return "", false, fmt.Errorf("failed to read balance for %s: %v", fromClient, err)
-		}
-
-		// Persist execution state
-		s.IdempotencyMu.Lock()
-		s.IdempotencyTable[idempotencyKey] = "done"
-		s.IdempotencyMu.Unlock()
-		return fmt.Sprintf("%d", currentBalance), true, nil
-	}
-
-	// Transfer
 	balanceStr, err := s.RedisClient.Get(ctx, fromClient).Result()
 	if err != nil && err != redis.Nil {
 		return "", false, fmt.Errorf("failed to get balance for client %s: %v", fromClient, err)
@@ -247,13 +197,11 @@ func (s *PaxosServer) executeIntraShard(ctx context.Context, seq int64, msg *pb.
 		return "Failure: Insufficient funds", false, nil
 	}
 
-	// Execute transaction atomically
 	pipe := s.RedisClient.TxPipeline()
 	pipe.SetNX(ctx, tx.GetFromClientId(), 10, 0)
 	pipe.SetNX(ctx, tx.GetToClientId(), 10, 0)
 	pipe.IncrBy(ctx, tx.GetFromClientId(), -int64(amount))
 	pipe.IncrBy(ctx, tx.GetToClientId(), int64(amount))
-	// pipe.Set(ctx, idempotencyKey, "done", 0) // Removed: Idempotency is now in-memory
 	_, err = pipe.Exec(ctx)
 	if err != nil {
 		return "", false, fmt.Errorf("failed to execute transaction: %v", err)
@@ -290,7 +238,6 @@ func (s *PaxosServer) executePrepare(ctx context.Context, seq int64, msg *pb.Cli
 		return "Ignored", true, nil
 	}
 
-	// Idempotency check: If WAL exists, we already executed Prepare for THIS sequence
 	walKey := fmt.Sprintf("wal:%d", seq)
 	_, err := s.RedisClient.Get(ctx, walKey).Result()
 	if err == nil {
@@ -298,8 +245,6 @@ func (s *PaxosServer) executePrepare(ctx context.Context, seq int64, msg *pb.Cli
 		return "Prepared", true, nil
 	}
 
-	// Global Idempotency Check: Check if this transaction (Client+Timestamp) was already prepared/committed
-	// This handles retries that get assigned NEW sequence numbers
 	idempotencyKey := fmt.Sprintf("tx_id:%s_%d", msg.GetClientId(), msg.GetTimestamp())
 
 	s.IdempotencyMu.RLock()
@@ -319,7 +264,16 @@ func (s *PaxosServer) executePrepare(ctx context.Context, seq int64, msg *pb.Cli
 		}
 	}
 
-	// 2. Check Balance & Record WAL (only for sender)
+	if !s.IsLocked(targetClient) {
+		if !s.TryAcquireLock(targetClient) {
+			log.Printf("[Node: %s] Failed to acquire lock on %s during PREPARE (locked by another transaction)", s.NodeId, targetClient)
+			return "Failed", false, fmt.Errorf("failed to acquire lock on %s", targetClient)
+		}
+		log.Printf("[Node: %s] Lock acquired on %s for seq %d", s.NodeId, targetClient, seq)
+	} else {
+		log.Printf("[Node: %s] Lock already held on %s for seq %d (leader node)", s.NodeId, targetClient, seq)
+	}
+
 	if isSender {
 		balanceStr, err := s.RedisClient.Get(ctx, targetClient).Result()
 		if err != nil && err != redis.Nil {
@@ -329,7 +283,6 @@ func (s *PaxosServer) executePrepare(ctx context.Context, seq int64, msg *pb.Cli
 		var currentBalance int64
 		if err == redis.Nil {
 			currentBalance = 10
-			// Initialize key in Redis if missing, so IncrBy works correctly (starts from 10, not 0)
 			s.RedisClient.Set(ctx, targetClient, 10, 0)
 		} else {
 			currentBalance, _ = strconv.ParseInt(balanceStr, 10, 64)
@@ -352,55 +305,43 @@ func (s *PaxosServer) executePrepare(ctx context.Context, seq int64, msg *pb.Cli
 			return "Failure: Insufficient funds", false, nil
 		}
 
-		// Record WAL
 		err = s.RecordToWAL(ctx, seq, currentBalance)
 		if err != nil {
 			return "", false, err
 		}
 
-		// Apply change (decrement)
 		_, err = s.RedisClient.IncrBy(ctx, targetClient, -int64(amount)).Result()
 		if err != nil {
 			return "", false, err
 		}
 
-		// Mark as pending
 		s.IdempotencyMu.Lock()
 		s.IdempotencyTable[idempotencyKey] = "pending"
 		s.IdempotencyMu.Unlock()
 	} else {
-		// Receiver: Just record WAL (for undoing the increment if needed)
 		balanceStr, err := s.RedisClient.Get(ctx, targetClient).Result()
 		var currentBalance int64 = 10
 		switch err {
 		case nil:
 			currentBalance, _ = strconv.ParseInt(balanceStr, 10, 64)
 		case redis.Nil:
-			// Initialize key in Redis if missing
 			s.RedisClient.Set(ctx, targetClient, 10, 0)
 		}
-
-		// Record WAL
 		err = s.RecordToWAL(ctx, seq, currentBalance)
 		if err != nil {
 			return "", false, err
 		}
 
-		// Apply change (increment)
 		_, err = s.RedisClient.IncrBy(ctx, targetClient, int64(amount)).Result()
 		if err != nil {
 			return "", false, err
 		}
 
-		// Mark as pending
 		s.IdempotencyMu.Lock()
 		s.IdempotencyTable[idempotencyKey] = "pending"
 		s.IdempotencyMu.Unlock()
-		// send prepared to coordinator
-
 	}
 
-	// Start Coordinator Logic (for sender's cluster)
 	if isSender {
 		go s.StartCoordinator(ctx, seq, msg)
 	} else {
@@ -432,7 +373,6 @@ func (s *PaxosServer) executeCommit(ctx context.Context, seq int64, msg *pb.Clie
 		return "Ignored", true, nil
 	}
 
-	// Idempotency check: Check if idempotency key already set
 	idempotencyKey := fmt.Sprintf("tx_id:%s_%d", msg.GetClientId(), msg.GetTimestamp())
 
 	s.IdempotencyMu.RLock()
@@ -444,13 +384,12 @@ func (s *PaxosServer) executeCommit(ctx context.Context, seq int64, msg *pb.Clie
 		return "Committed", true, nil
 	}
 
-	// 1. Clear WAL
 	s.ClearWAL(ctx, seq)
 
-	// 2. Release Lock
-	s.ReleaseLock(targetClient)
+	if s.IsLocked(targetClient) {
+		s.ReleaseLock(targetClient)
+	}
 
-	// 3. Set Idempotency Key (Transaction Completed)
 	s.IdempotencyMu.Lock()
 	s.IdempotencyTable[idempotencyKey] = "committed"
 	s.IdempotencyMu.Unlock()
@@ -475,17 +414,12 @@ func (s *PaxosServer) executeAbort(ctx context.Context, seq int64, msg *pb.Clien
 		return "Ignored", true, nil
 	}
 
-	// Idempotency check: Check if lock is still held
-	// If lock is not held, we already executed Abort
 	if !s.IsLocked(targetClient) {
 		log.Printf("[Node: %s] Abort already executed for seq %d (lock not held), skipping.", s.NodeId, seq)
 		return "Aborted", true, nil
 	}
 
-	// 1. Undo from WAL
 	s.UndoFromWAL(ctx, seq, targetClient)
-
-	// 2. Release Lock
 	s.ReleaseLock(targetClient)
 
 	return "Aborted", true, nil

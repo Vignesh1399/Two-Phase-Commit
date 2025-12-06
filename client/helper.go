@@ -28,7 +28,7 @@ func CheckDBStateConsistency(logsDir string, nodesPerCluster int, numShards int)
 	// Group files by shard
 	shardFiles := make(map[int][]string)
 	for _, file := range files {
-		// Extract port number from filename (e.g., db_state_50101.txt -> 50101)
+		// Extract port number from filename
 		filename := filepath.Base(file)
 		portStr := strings.TrimPrefix(strings.TrimSuffix(filename, ".txt"), "db_state_")
 		port, err := strconv.Atoi(portStr)
@@ -36,8 +36,6 @@ func CheckDBStateConsistency(logsDir string, nodesPerCluster int, numShards int)
 			continue
 		}
 
-		// Determine shard based on port ranges (dynamic based on nodesPerCluster and numShards)
-		// Each shard uses ports: 50100+shard*100+1 to 50100+shard*100+nodesPerCluster
 		var shard int
 		shard = 0
 		for s := 1; s <= numShards; s++ {

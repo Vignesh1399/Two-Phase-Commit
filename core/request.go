@@ -5,54 +5,85 @@ import (
 	"fmt"
 	"log"
 	pb "paxos/proto"
+	"strconv"
 	"time"
 
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*emptypb.Empty, error) {
-	s.Mu.RLock()
-	if IsDead(s.State) {
-		// print err
-		log.Printf("[Node %s State is dead]", s.NodeId)
+	tx := request.GetTransaction()
+	fromClient := tx.GetFromClientId()
+
+	if tx.GetOp() == pb.OpType_READ && tx.GetConsistencyLevel() == pb.ConsistencyLevel_EVENTUAL {
+		s.Mu.RLock()
+		if IsDead(s.State) {
+			s.Mu.RUnlock()
+			return &emptypb.Empty{}, fmt.Errorf("node %s is dead", s.NodeId)
+		}
 		s.Mu.RUnlock()
+
+		balanceStr, err := s.RedisClient.Get(ctx, fromClient).Result()
+		var currentBalance int64 = 10 // Default
+		if err == nil {
+			currentBalance, _ = strconv.ParseInt(balanceStr, 10, 64)
+		}
+
+		replyAddr := request.GetReplyAddress()
+		if replyAddr != "" {
+			if client, ok := s.getReplyClient(replyAddr); ok {
+				reply := &pb.ClientReply{
+					Timestamp: request.GetTimestamp(),
+					ClientId:  request.GetClientId(),
+					Result:    true,
+					Value:     fmt.Sprintf("%d", currentBalance),
+				}
+				client.Reply(context.Background(), reply)
+			}
+		}
+
+		log.Printf("[Node: %s] EVENTUAL READ for %s: %d", s.NodeId, fromClient, currentBalance)
+		return &emptypb.Empty{}, nil
+	}
+
+	s.Mu.Lock()
+	if IsDead(s.State) {
+		log.Printf("[Node %s State is dead]", s.NodeId)
+		s.Mu.Unlock()
 		return &emptypb.Empty{}, fmt.Errorf("node %s is dead, cannot process request", s.NodeId)
 	}
+
 	if s.State == Starting {
 		log.Printf("[Node %s State is starting]", s.NodeId)
-		s.Mu.RUnlock()
+		s.Mu.Unlock()
 		return &emptypb.Empty{}, fmt.Errorf("node starting")
 	}
 	if s.State != Leader {
 		nodeId := s.NodeId
 		log.Printf("[Node %s State is not leader]", s.NodeId)
-		s.Mu.RUnlock()
+		s.Mu.Unlock()
 		return &emptypb.Empty{}, fmt.Errorf("%s not leader", nodeId)
 	}
-	s.Mu.RUnlock()
+	s.Mu.Unlock()
 
-	tx := request.GetTransaction()
-	fromClient := tx.GetFromClientId()
 	toClient := tx.GetToClientId()
 
-	// Check if this is a cross-shard transaction
-	// Read-only transactions are always intra-shard (only involve fromClient)
 	fromShard := s.GetShardID(fromClient)
 	toShard := s.GetShardID(toClient)
 	myShard := s.GetNodeShardID(int(s.Port))
 
-	// For read operations, toClient is empty, so treat as intra-shard
 	isReadOnly := tx.GetOp() == pb.OpType_READ
 
-	// Cross-shard transaction (only for TRANSFER operations)
 	if !isReadOnly && fromShard != toShard {
-		// Check idempotency
 		idempotencyKey := fmt.Sprintf("tx_id:%s_%d", request.GetClientId(), request.GetTimestamp())
-		_, err := s.RedisClient.Get(ctx, idempotencyKey).Result()
-		if err == nil {
-			log.Printf("[Node: %s] Detected duplicate cross-shard request (key: %s)", s.NodeId, idempotencyKey)
 
-			// Reply with "Duplicate" to client
+		s.IdempotencyMu.RLock()
+		status, exists := s.IdempotencyTable[idempotencyKey]
+		s.IdempotencyMu.RUnlock()
+
+		if exists {
+			log.Printf("[Node: %s] Detected duplicate cross-shard request (key: %s, status: %s)", s.NodeId, idempotencyKey, status)
+
 			replyAddr := request.GetReplyAddress()
 			if replyAddr != "" {
 				if client, ok := s.getReplyClient(replyAddr); ok {
@@ -68,12 +99,9 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 			return &emptypb.Empty{}, nil
 		}
 
-		// Only coordinator (sender's shard) handles cross-shard transactions
 		if fromShard != myShard {
 			return &emptypb.Empty{}, fmt.Errorf("received cross-shard tx but I am not coordinator (my: %d, sender: %d)", myShard, fromShard)
 		}
-
-		// Check and acquire lock on sender
 		if s.IsLocked(fromClient) {
 			log.Printf("[Node: %s] SKIPPING CROSS-SHARD transaction %s->%s (sender locked)", s.NodeId, fromClient, toClient)
 			return &emptypb.Empty{}, nil
@@ -84,11 +112,7 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 			return &emptypb.Empty{}, nil
 		}
 
-		// Initiate 2PC by proposing PREPARE phase
 		s.Mu.Lock()
-		requestStr := fmt.Sprintf("%+v", request)
-		s.Log = append(s.Log, requestStr)
-
 		s.HighAcceptedSequenceNumber++
 		currentSequence := s.HighAcceptedSequenceNumber
 		currentBallot := s.CurrentBallot
@@ -115,9 +139,6 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 		return &emptypb.Empty{}, nil
 	}
 
-	// Intra-shard transaction
-	// For read-only: only check fromShard == myShard
-	// For transfers: check both fromShard == toShard == myShard
 	isIntraShard := false
 	if isReadOnly {
 		isIntraShard = (fromShard == myShard)
@@ -126,29 +147,70 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 	}
 
 	if isIntraShard {
-		// Intra-shard transaction - check locks before processing
+		idempotencyKey := fmt.Sprintf("tx_id:%s_%d", request.GetClientId(), request.GetTimestamp())
+
+		s.IdempotencyMu.RLock()
+		status, exists := s.IdempotencyTable[idempotencyKey]
+		s.IdempotencyMu.RUnlock()
+
+		if exists {
+			log.Printf("[Node: %s] Detected duplicate intra-shard request (key: %s, status: %s)", s.NodeId, idempotencyKey, status)
+
+			replyAddr := request.GetReplyAddress()
+			if replyAddr != "" {
+				if client, ok := s.getReplyClient(replyAddr); ok {
+					reply := &pb.ClientReply{
+						Timestamp: request.GetTimestamp(),
+						ClientId:  request.GetClientId(),
+						Result:    true,
+						Value:     "Duplicate",
+					}
+					client.Reply(context.Background(), reply)
+				}
+			}
+			return &emptypb.Empty{}, nil
+		}
+
 		if tx.GetOp() == pb.OpType_READ {
-			// Read operation - only need lock on sender
 			if s.IsLocked(fromClient) {
 				log.Printf("[Node: %s] SKIPPING READ transaction for %s (locked)", s.NodeId, fromClient)
-				// Return success but don't process - transaction is skipped
 				return &emptypb.Empty{}, nil
 			}
+
+			balanceStr, err := s.RedisClient.Get(ctx, fromClient).Result()
+			var currentBalance int64 = 10 // Default
+			if err == nil {
+				currentBalance, _ = strconv.ParseInt(balanceStr, 10, 64)
+			}
+
+			replyAddr := request.GetReplyAddress()
+			if replyAddr != "" {
+				if client, ok := s.getReplyClient(replyAddr); ok {
+					reply := &pb.ClientReply{
+						BallotNumber: s.CurrentBallot,
+						Timestamp:    request.GetTimestamp(),
+						ClientId:     request.GetClientId(),
+						Result:       true,
+						Value:        fmt.Sprintf("%d", currentBalance),
+					}
+					_, err := client.Reply(context.Background(), reply)
+					if err != nil {
+						log.Printf("[Node: %s] Failed to send read reply: %v", s.NodeId, err)
+					}
+				}
+			}
+
+			log.Printf("[Node: %s] READ (fast-path) for %s: %d", s.NodeId, fromClient, currentBalance)
+			return &emptypb.Empty{}, nil
 		} else {
-			// Transfer operation - need locks on both sender and receiver
 			if s.IsLocked(fromClient) || s.IsLocked(toClient) {
 				log.Printf("[Node: %s] SKIPPING TRANSFER transaction %s->%s (one or both locked)", s.NodeId, fromClient, toClient)
-				// Return success but don't process - transaction is skipped
 				return &emptypb.Empty{}, nil
 			}
 		}
 	}
 
 	s.Mu.Lock()
-
-	requestStr := fmt.Sprintf("%+v", request)
-	s.Log = append(s.Log, requestStr)
-
 	s.HighAcceptedSequenceNumber++
 	currentSequence := s.HighAcceptedSequenceNumber
 	currentBallot := s.CurrentBallot
@@ -165,14 +227,12 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 		SequenceNumber: currentSequence,
 		Message:        request,
 		NodeId:         s.NodeId,
-		Phase:          pb.TwoPCPhase_INTRA_SHARD, // Intra-shard transaction (no 2PC)
+		Phase:          pb.TwoPCPhase_INTRA_SHARD,
 	}
 	s.BroadcastAccept(context.Background(), acceptReq)
 
-	// 2. ASYNC: Wait for consensus in background, then call back client
 	go s.waitForConsensusAndReply(currentSequence, currentBallot, request, execCh)
 
-	// 3. Return immediately to client
 	return &emptypb.Empty{}, nil
 }
 

@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"paxos/core"
 	pb "paxos/proto"
+	"paxos/reshard"
 	"paxos/utils"
 	"syscall"
 	"time"
@@ -27,6 +28,10 @@ var (
 
 func main() {
 	flag.Parse()
+
+	reshard.InitializeConfig(9000, *numShards, *nodesPerCluster)
+	log.Printf("Resharding config initialized: TotalClients=9000, NumShards=%d, NodesPerCluster=%d", *numShards, *nodesPerCluster)
+
 	lis, err := net.Listen("tcp", fmt.Sprintf(":%d", *port))
 	if err != nil {
 		log.Println("failed to listen: ", err)
@@ -38,13 +43,9 @@ func main() {
 		DB:       0,  // use default DB
 	})
 	defer rdb.Close()
-	// hard code leader nodeId
-	//LeadernodeId := int64(50051)
 	nodeId := fmt.Sprintf("localhost:%d", *port)
 	currentPort := *port
 
-	// Determine shard dynamically based on port ranges
-	// Each shard uses ports: 50100+shard*100+1 to 50100+shard*100+nodesPerCluster
 	var myShard int
 	myShard = 0
 	for shard := 1; shard <= *numShards; shard++ {
@@ -64,12 +65,10 @@ func main() {
 	clusterConns := make(map[string]pb.PaxosClient)
 	connections := make(map[string]pb.PaxosClient)
 
-	// Initialize all connections
 	for shard := 1; shard <= *numShards; shard++ {
 		shardNodes := core.GetClusterPorts(shard, *nodesPerCluster, *numShards)
 
 		for _, nodeAddr := range shardNodes {
-			// Connect to node
 			conn, err := utils.Connect(nodeAddr)
 			if err != nil {
 				log.Printf("[Node: %s] Cannot connect to node %s: %v\n", nodeId, nodeAddr, err)
@@ -91,7 +90,6 @@ func main() {
 		NodeId:                     nodeId,
 		Port:                       int64(*port),
 		CurrentBallot:              nil,
-		Log:                        make([]string, 0),
 		State:                      core.Starting,
 		Peers:                      peers,
 		Connections:                connections,
@@ -142,8 +140,6 @@ func main() {
 
 	pb.RegisterPaxosServer(s, ps)
 
-	// If this is the first node in its cluster (port ends with 01), make it leader immediately
-	// For cluster 1: 50101, cluster 2: 50201, cluster 3: 50301
 	if *port%100 == 1 {
 		ps.Mu.Lock()
 		ps.CurrentBallot = &pb.BallotNum{
@@ -156,10 +152,6 @@ func main() {
 	} else {
 		log.Printf("[Node: %s] Server initialized. Resetting election timer to start consensus lifecycle.\n", ps.NodeId)
 		time.Sleep(time.Second)
-		// ps.CurrentBallot = &pb.BallotNum{
-		// 	BallotSequenceNumber: 0,
-		// 	ProcessId:            int64(*port)/100*100 + 1,
-		// }
 		ps.ResetElectionTimer()
 	}
 

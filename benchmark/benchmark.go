@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	pb "paxos/proto"
+	"paxos/reshard"
 	"strconv"
 	"strings"
 	"sync"
@@ -157,6 +158,52 @@ type ResponseListener interface {
 	Deregister(clientId string, timestamp int64)
 }
 
+func broadcastToShard(
+	ctx context.Context,
+	request *pb.ClientRequest,
+	shardID int,
+	nodesPerCluster int,
+	nodeClients map[string]pb.PaxosClient,
+	connMu *sync.Mutex,
+) error {
+	basePort := 50100 + (shardID-1)*100
+	var wg sync.WaitGroup
+	var anySuccess int32
+
+	for i := 1; i <= nodesPerCluster; i++ {
+		port := basePort + i
+		addr := fmt.Sprintf("localhost:%d", port)
+
+		wg.Add(1)
+		go func(address string) {
+			defer wg.Done()
+			connMu.Lock()
+			client, ok := nodeClients[address]
+			connMu.Unlock()
+
+			if !ok {
+				return
+			}
+
+			// Use a short timeout for broadcast
+			reqCtx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+			defer cancel()
+
+			_, err := client.Request(reqCtx, request)
+			if err == nil {
+				atomic.StoreInt32(&anySuccess, 1)
+			}
+		}(addr)
+	}
+
+	wg.Wait()
+
+	if atomic.LoadInt32(&anySuccess) == 1 {
+		return nil
+	}
+	return fmt.Errorf("failed to broadcast to any node in shard %d", shardID)
+}
+
 // RunBenchmark executes a performance benchmark
 func RunBenchmark(
 	csvPath string,
@@ -184,6 +231,11 @@ func RunBenchmark(
 	}
 
 	log.Printf("Loaded %d transactions from CSV", len(transactions))
+
+	// Initialize transaction tracker for resharding
+	if err := reshard.InitializeTracker(); err != nil {
+		log.Printf("Warning: Failed to initialize transaction tracker: %v", err)
+	}
 
 	// Initialize shard leaders
 	shardLeaders = make(map[int]string)
@@ -273,6 +325,23 @@ func RunBenchmark(
 				}
 				_, txErr = client.Request(requestCtx, request)
 				requestCancel()
+
+				// Log transaction for resharding analysis
+				if txErr == nil {
+					opTypeStr := "READ"
+					if tx.OpType == pb.OpType_TRANSFER {
+						opTypeStr = "TRANSFER"
+					}
+					reshard.LogRequest(tx.FromID, tx.ToID, tx.Amount, opTypeStr)
+				}
+
+				if txErr != nil {
+					// Leader failed, try broadcasting to all nodes in the shard
+					// log.Printf("[WARN] Leader request failed, broadcasting to shard %d: %v", shardID, txErr)
+					broadcastCtx, broadcastCancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+					txErr = broadcastToShard(broadcastCtx, request, shardID, nodesPerCluster, nodeClients, connMu)
+					broadcastCancel()
+				}
 
 				if txErr != nil {
 					// Request failed to send
@@ -389,23 +458,17 @@ func PrintResults(results *BenchmarkResults) {
 }
 
 func getShardID(clientID string, numShards int) int {
-	id, err := strconv.Atoi(clientID)
-	if err != nil {
-		log.Printf("[WARN] Failed to parse clientID %s as int, defaulting to shard 1: %v", clientID, err)
-		return 1
+	// Use resharded mapping if available, otherwise falls back to range-based
+	return reshard.GetShardForClient(clientID, numShards)
+}
+
+// GetShardLeaders returns a copy of the current shard leaders map
+func GetShardLeaders() map[int]string {
+	shardLeadersMu.RLock()
+	defer shardLeadersMu.RUnlock()
+	result := make(map[int]string)
+	for k, v := range shardLeaders {
+		result[k] = v
 	}
-	totalClients := 9000
-	clientsPerShard := (totalClients + numShards - 1) / numShards
-	if clientsPerShard == 0 {
-		log.Printf("[WARN] clientsPerShard is 0, setting to 1")
-		clientsPerShard = 1
-	}
-	shard := (id-1)/clientsPerShard + 1
-	if shard > numShards {
-		shard = numShards
-	}
-	if shard < 1 {
-		shard = 1
-	}
-	return shard
+	return result
 }

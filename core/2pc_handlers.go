@@ -24,11 +24,9 @@ func (s *PaxosServer) TwoPCPrepareRPC(ctx context.Context, req *pb.TwoPCPrepare)
 	tx := req.Transaction
 	toClient := tx.GetToClientId()
 
-	// Check if receiver is locked
 	if s.IsLocked(toClient) {
 		log.Printf("[Node: %s] Participant rejecting PREPARE: receiver %s is locked", s.NodeId, toClient)
 
-		// Propose ABORT to local cluster
 		s.Mu.Lock()
 		s.HighAcceptedSequenceNumber++
 		currentSequence := s.HighAcceptedSequenceNumber
@@ -50,7 +48,6 @@ func (s *PaxosServer) TwoPCPrepareRPC(ctx context.Context, req *pb.TwoPCPrepare)
 		}
 		s.BroadcastAccept(context.Background(), acceptReq)
 
-		// Send ABORT back to coordinator
 		go s.sendAbortToCoordinator(req)
 
 		return &emptypb.Empty{}, nil
@@ -90,16 +87,12 @@ func (s *PaxosServer) TwoPCPrepareRPC(ctx context.Context, req *pb.TwoPCPrepare)
 	log.Printf("[Node: %s] Participant proposing PREPARE for seq %d", s.NodeId, currentSequence)
 	s.BroadcastAccept(context.Background(), acceptReq)
 
-	// After consensus, send PREPARED to coordinator
-	// We'll do this asynchronously after the PREPARE is committed
 	go s.waitForPrepareAndNotifyCoordinator(currentSequence, req)
 
 	return &emptypb.Empty{}, nil
 }
 
 func (s *PaxosServer) waitForPrepareAndNotifyCoordinator(seq int64, prepareReq *pb.TwoPCPrepare) {
-	// Wait for the PREPARE to be executed
-	// We check RequestState periodically
 	key := GetEntryKey(seq, pb.TwoPCPhase_PREPARE)
 	for i := 0; i < 20; i++ {
 		s.Mu.RLock()
@@ -107,7 +100,6 @@ func (s *PaxosServer) waitForPrepareAndNotifyCoordinator(seq int64, prepareReq *
 		s.Mu.RUnlock()
 
 		if ok && state == Executed {
-			// PREPARE executed, send PREPARED to coordinator
 			s.sendPreparedToCoordinator(prepareReq)
 			return
 		}
@@ -135,7 +127,7 @@ func (s *PaxosServer) sendPreparedToCoordinator(prepareReq *pb.TwoPCPrepare) {
 			_, err := client.TwoPCPreparedRPC(context.Background(), preparedMsg)
 			if err == nil {
 				log.Printf("[Node: %s] Sent PREPARED to coordinator node %s", s.NodeId, nodeAddr)
-				return // Success
+				return
 			}
 		}
 	}
@@ -213,8 +205,6 @@ func (s *PaxosServer) TwoPCCommitRPC(ctx context.Context, req *pb.TwoPCCommit) (
 		ClientId:    req.ClientId,
 	}
 
-	// Find the sequence number used for PREPARE
-	// We need to use the SAME sequence number for COMMIT
 	s.Mu.Lock()
 	var prepareSeq int64 = -1
 	for _, entry := range s.Pending {
@@ -227,7 +217,6 @@ func (s *PaxosServer) TwoPCCommitRPC(ctx context.Context, req *pb.TwoPCCommit) (
 	}
 
 	if prepareSeq == -1 {
-		// PREPARE already executed, check AllAcceptedEntries
 		for _, entry := range s.AllAcceptedEntries {
 			if entry.Phase == pb.TwoPCPhase_PREPARE &&
 				entry.AcceptVal.GetTimestamp() == req.Timestamp &&
@@ -243,12 +232,10 @@ func (s *PaxosServer) TwoPCCommitRPC(ctx context.Context, req *pb.TwoPCCommit) (
 		return &emptypb.Empty{}, fmt.Errorf("PREPARE not found for transaction")
 	}
 
-	// Idempotency check: Check if COMMIT already executed for this transaction
 	commitKey := GetEntryKey(prepareSeq, pb.TwoPCPhase_COMMIT)
 	if state, exists := s.RequestState[commitKey]; exists && (state == Committed || state == Executed) {
 		s.Mu.Unlock()
 		log.Printf("[Node: %s] COMMIT already processed for seq %d (state: %v), sending ACK and skipping", s.NodeId, prepareSeq, state)
-		// Send ACK to coordinator even though we're skipping re-execution
 		go s.sendAckToCoordinator(req)
 		return &emptypb.Empty{}, nil
 	}
@@ -287,8 +274,8 @@ func (s *PaxosServer) TwoPCAbortRPC(ctx context.Context, req *pb.TwoPCAbort) (*e
 		ClientId:    req.ClientId,
 	}
 
-	// Find the sequence number used for PREPARE
 	s.Mu.Lock()
+
 	var prepareSeq int64 = -1
 	for _, entry := range s.Pending {
 		if entry.Phase == pb.TwoPCPhase_PREPARE &&
@@ -315,12 +302,10 @@ func (s *PaxosServer) TwoPCAbortRPC(ctx context.Context, req *pb.TwoPCAbort) (*e
 		return &emptypb.Empty{}, nil
 	}
 
-	// Idempotency check: Check if ABORT already executed for this transaction
 	abortKey := GetEntryKey(prepareSeq, pb.TwoPCPhase_ABORT)
 	if state, exists := s.RequestState[abortKey]; exists && (state == Committed || state == Executed) {
 		s.Mu.Unlock()
 		log.Printf("[Node: %s] ABORT already processed for seq %d (state: %v), sending ACK and skipping", s.NodeId, prepareSeq, state)
-		// Send ACK to coordinator even though we're skipping re-execution
 		go s.sendAckToCoordinator(req)
 		return &emptypb.Empty{}, nil
 	}
@@ -330,7 +315,7 @@ func (s *PaxosServer) TwoPCAbortRPC(ctx context.Context, req *pb.TwoPCAbort) (*e
 
 	acceptReq := &pb.AcceptRequest{
 		BallotNumber:   currentBallot,
-		SequenceNumber: prepareSeq, // Same sequence as PREPARE
+		SequenceNumber: prepareSeq,
 		Message:        clientReq,
 		NodeId:         s.NodeId,
 		Phase:          pb.TwoPCPhase_ABORT,
@@ -346,7 +331,6 @@ func (s *PaxosServer) TwoPCAbortRPC(ctx context.Context, req *pb.TwoPCAbort) (*e
 func (s *PaxosServer) TwoPCAckRPC(ctx context.Context, req *pb.TwoPCAck) (*emptypb.Empty, error) {
 	log.Printf("[Node: %s] Received ACK for transaction %s_%d", s.NodeId, req.ClientId, req.Timestamp)
 
-	// Mark the transaction as acknowledged in coordinator state
 	s.CoordinatorStateMu.Lock()
 	stateKey := fmt.Sprintf("%d_%s", req.Timestamp, req.ClientId)
 	if state, ok := s.CoordinatorState[stateKey]; ok {
@@ -364,7 +348,6 @@ func (s *PaxosServer) sendAckToCoordinator(req interface{}) {
 	var timestamp int64
 	var clientId string
 
-	// Extract transaction details from COMMIT, ABORT, or ClientRequest
 	switch r := req.(type) {
 	case *pb.TwoPCCommit:
 		tx = r.Transaction
@@ -391,7 +374,7 @@ func (s *PaxosServer) sendAckToCoordinator(req interface{}) {
 		Transaction:    tx,
 		Timestamp:      timestamp,
 		ClientId:       clientId,
-		SequenceNumber: 0, // Not used
+		SequenceNumber: 0,
 		Success:        true,
 	}
 

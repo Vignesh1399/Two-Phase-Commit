@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"math/rand"
 	"os"
+	"paxos/reshard"
+	"strconv"
 	"time"
 )
 
@@ -86,7 +88,7 @@ func GenerateWorkload(config WorkloadConfig) error {
 			// Cross-shard transactions are always writes (need two clients in different shards)
 			fromClientID := selectClient(r, hotClients, coldClients, config.HotspotPercent)
 			toClientID := selectCrossShardClient(r, fromClientID, config.NumClients, config.NumShards, clientsPerShard)
-			amount := r.Intn(100) + 1
+			amount := r.Intn(10) + 1
 			record = []string{"1", fmt.Sprintf("(%d,%d,%d)", fromClientID, toClientID, amount), ""}
 		} else {
 			// Intra-shard: can be read-only or write
@@ -100,7 +102,7 @@ func GenerateWorkload(config WorkloadConfig) error {
 				// Generate intra-shard write transaction: (fromClientID, toClientID, amount)
 				fromClientID := selectClient(r, hotClients, coldClients, config.HotspotPercent)
 				toClientID := selectSameShardClient(r, fromClientID, config.NumClients, config.NumShards, clientsPerShard, hotClients, coldClients, config.HotspotPercent)
-				amount := r.Intn(100) + 1
+				amount := r.Intn(10) + 1
 				record = []string{"1", fmt.Sprintf("(%d,%d,%d)", fromClientID, toClientID, amount), ""}
 			}
 		}
@@ -129,7 +131,27 @@ func selectClient(r *rand.Rand, hotClients, coldClients []int, hotspotPercent fl
 }
 
 // getShardForClient returns the shard ID for a given client
+// First tries to use shard mappings from data/shard_mapping.json if the client exists in it
+// Falls back to range-based partitioning using the generator's own parameters
 func getShardForClient(clientID, numShards, clientsPerShard int) int {
+	// Try using the shard mapping file first (if it exists from resharding)
+	clientIDStr := strconv.Itoa(clientID)
+
+	// Check if mapping file exists and if this client has a custom mapping
+	mapping, err := reshard.LoadMapping()
+	if err == nil && mapping.MappingType == "custom" {
+		// Check if this specific client is in the custom mapping
+		if shardIdx, exists := mapping.ClientToShard[clientIDStr]; exists {
+			// Client is in the mapping, use it (convert from 0-indexed to 1-indexed)
+			mappedShard := shardIdx + 1
+			if mappedShard >= 1 && mappedShard <= numShards {
+				return mappedShard
+			}
+		}
+	}
+
+	// Fallback: use the generator's own range-based partitioning logic
+	// This uses the generator's clientsPerShard parameter, NOT the global config
 	shard := (clientID-1)/clientsPerShard + 1
 	if shard > numShards {
 		shard = numShards
@@ -155,14 +177,19 @@ func selectCrossShardClient(r *rand.Rand, fromClientID, numClients, numShards, c
 		}
 	}
 
-	// Fallback: select from a different shard deterministically
-	targetShard := (fromShard % numShards) + 1
-	baseClient := (targetShard-1)*clientsPerShard + 1
-	if baseClient <= numClients {
-		return baseClient
+	// Fallback: deterministically find any client in a different shard
+	// Iterate through all clients to find one in a different shard
+	for clientID := 1; clientID <= numClients; clientID++ {
+		if clientID == fromClientID {
+			continue
+		}
+		clientShard := getShardForClient(clientID, numShards, clientsPerShard)
+		if clientShard != fromShard {
+			return clientID
+		}
 	}
 
-	// Last resort: return a different client
+	// Last resort: return a different client (shouldn't happen unless all clients in same shard)
 	if fromClientID == 1 {
 		return 2
 	}
@@ -173,18 +200,16 @@ func selectCrossShardClient(r *rand.Rand, fromClientID, numClients, numShards, c
 func selectSameShardClient(r *rand.Rand, fromClientID, numClients, numShards, clientsPerShard int, hotClients, coldClients []int, hotspotPercent float64) int {
 	fromShard := getShardForClient(fromClientID, numShards, clientsPerShard)
 
-	// Calculate shard boundaries
-	shardStart := (fromShard-1)*clientsPerShard + 1
-	shardEnd := fromShard * clientsPerShard
-	if shardEnd > numClients {
-		shardEnd = numClients
-	}
-
-	// Build list of clients in the same shard
+	// Build list of clients in the same shard by checking each client's actual shard assignment
+	// This respects resharding mappings instead of assuming range-based boundaries
 	sameShardClients := make([]int, 0)
-	for i := shardStart; i <= shardEnd; i++ {
-		if i != fromClientID {
-			sameShardClients = append(sameShardClients, i)
+	for clientID := 1; clientID <= numClients; clientID++ {
+		if clientID == fromClientID {
+			continue
+		}
+		clientShard := getShardForClient(clientID, numShards, clientsPerShard)
+		if clientShard == fromShard {
+			sameShardClients = append(sameShardClients, clientID)
 		}
 	}
 

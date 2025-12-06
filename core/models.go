@@ -87,7 +87,6 @@ type PaxosServer struct {
 	NodeId        string
 	Port          int64
 	CurrentBallot *pb.BallotNum
-	Log           []string
 
 	ElectionTimer       *time.Timer
 	State               ServerState
@@ -111,49 +110,43 @@ type PaxosServer struct {
 	LastReplyTimestamp map[string]int64
 	ReplyClients       map[string]pb.ClientListenerClient
 
-	NodesPerCluster int // Number of nodes per cluster
-	NumShards       int // Number of shards
+	NodesPerCluster int
+	NumShards       int
 
-	// Lock management (in-memory for fast access)
-	LockTable map[string]bool // clientId -> locked status
-	LockMu    sync.RWMutex    // Separate mutex for lock table
+	LockTable map[string]bool
+	LockMu    sync.RWMutex
 
-	// 2PC Coordinator state (for transactions where this cluster is coordinator)
-	CoordinatorState   map[string]*TwoPCCoordinatorState // key: "timestamp_clientId"
+	CoordinatorState   map[string]*TwoPCCoordinatorState
 	CoordinatorStateMu sync.RWMutex
 
-	// 2PC Participant state (for transactions where this cluster is participant)
-	ParticipantState   map[string]*TwoPCParticipantState // key: "timestamp_clientId"
+	ParticipantState   map[string]*TwoPCParticipantState
 	ParticipantStateMu sync.RWMutex
 
-	// Idempotency (in-memory)
-	IdempotencyTable map[string]string // key: "tx_id:..." -> status
+	IdempotencyTable map[string]string
 	IdempotencyMu    sync.RWMutex
 }
 
-// TwoPCCoordinatorState tracks the state of a 2PC transaction from coordinator's perspective
 type TwoPCCoordinatorState struct {
 	Transaction      *pb.Transaction
 	Timestamp        int64
 	ClientID         string
 	SequenceNumber   int64
-	PreparePhase     bool      // true if prepare phase Paxos completed
-	CommitPhase      bool      // true if commit phase Paxos completed
-	ParticipantReady bool      // true if participant sent PREPARED
-	Aborted          bool      // true if transaction was aborted
-	DecisionAcked    bool      // true if participant acknowledged COMMIT/ABORT
-	PreparedChan     chan bool // Channel to receive PREPARED/ABORT response (async)
+	PreparePhase     bool
+	CommitPhase      bool
+	ParticipantReady bool
+	Aborted          bool
+	DecisionAcked    bool
+	PreparedChan     chan bool
 }
 
-// TwoPCParticipantState tracks the state of a 2PC transaction from participant's perspective
 type TwoPCParticipantState struct {
 	Transaction    *pb.Transaction
 	Timestamp      int64
 	ClientID       string
 	SequenceNumber int64
-	PreparePhase   bool // true if prepare phase Paxos completed
-	CommitPhase    bool // true if commit phase Paxos completed
-	Aborted        bool // true if transaction was aborted
+	PreparePhase   bool
+	CommitPhase    bool
+	Aborted        bool
 }
 
 func GetEntryKey(seq int64, phase pb.TwoPCPhase) string {

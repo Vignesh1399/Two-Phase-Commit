@@ -18,4 +18,7 @@ done
 echo "Stopping Docker..."
 docker-compose down
 
+echo "Removing resharding file..."
+rm -f data/shard_mapping.json
+
 echo "Cleanup complete."

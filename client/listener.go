@@ -12,7 +12,7 @@ import (
 type ResponseListener struct {
 	proto.UnimplementedClientListenerServer
 	pendingMu sync.RWMutex
-	pending   map[string]chan *proto.ClientReply // Key: "ClientID:Timestamp"
+	pending   map[string]chan *proto.ClientReply
 }
 
 func NewResponseListener() *ResponseListener {

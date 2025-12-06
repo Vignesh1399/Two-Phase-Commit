@@ -12,10 +12,8 @@ import (
 // RecordToWAL persists the old balance to Redis before modification
 // Key: wal:{seq} -> Value: oldBalance
 func (s *PaxosServer) RecordToWAL(ctx context.Context, seq int64, oldBalance int64) error {
-	// Key format: wal:{seq}
 	key := fmt.Sprintf("wal:%d", seq)
 
-	// Store simple string value
 	err := s.RedisClient.Set(ctx, key, oldBalance, 0).Err()
 	if err != nil {
 		log.Printf("[Node: %s] Failed to write WAL entry for %s: %v", s.NodeId, key, err)
@@ -30,7 +28,6 @@ func (s *PaxosServer) RecordToWAL(ctx context.Context, seq int64, oldBalance int
 func (s *PaxosServer) UndoFromWAL(ctx context.Context, seq int64, clientId string) error {
 	key := fmt.Sprintf("wal:%d", seq)
 
-	// Get old balance
 	val, err := s.RedisClient.Get(ctx, key).Result()
 	if err == redis.Nil {
 		log.Printf("[Node: %s] No WAL entry found for %s, nothing to undo", s.NodeId, key)
@@ -45,16 +42,12 @@ func (s *PaxosServer) UndoFromWAL(ctx context.Context, seq int64, clientId strin
 		return fmt.Errorf("failed to parse WAL entry: %v", err)
 	}
 
-	// Restore old balance
 	err = s.RedisClient.Set(ctx, clientId, oldBalance, 0).Err()
 	if err != nil {
 		return fmt.Errorf("failed to restore balance for %s: %v", clientId, err)
 	}
 
 	log.Printf("[Node: %s] Undid transaction for %s, restored balance to %d", s.NodeId, clientId, oldBalance)
-
-	// Clean up WAL entry
-	s.RedisClient.Del(ctx, key)
 
 	return nil
 }

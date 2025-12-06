@@ -10,13 +10,10 @@ func (s *PaxosServer) TryAcquireLock(clientId string) bool {
 	s.LockMu.Lock()
 	defer s.LockMu.Unlock()
 
-	// Check if already locked
 	if s.LockTable[clientId] {
 		log.Printf("[Node: %s] Lock acquisition FAILED for client %s (already locked)", s.NodeId, clientId)
 		return false
 	}
-
-	// Acquire lock
 	s.LockTable[clientId] = true
 	log.Printf("[Node: %s] Lock ACQUIRED for client %s", s.NodeId, clientId)
 	return true
@@ -29,7 +26,6 @@ func (s *PaxosServer) TryAcquireLocks(clientIds ...string) bool {
 	s.LockMu.Lock()
 	defer s.LockMu.Unlock()
 
-	// First check if all locks are available
 	for _, clientId := range clientIds {
 		if s.LockTable[clientId] {
 			log.Printf("[Node: %s] Lock acquisition FAILED for clients %v (client %s already locked)",
@@ -38,7 +34,6 @@ func (s *PaxosServer) TryAcquireLocks(clientIds ...string) bool {
 		}
 	}
 
-	// All locks available, acquire them all
 	for _, clientId := range clientIds {
 		s.LockTable[clientId] = true
 	}
