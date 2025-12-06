@@ -1087,6 +1087,8 @@ func examineNodes(nodes []string, clientIds []string, stopChan chan<- struct{}) 
 				}
 				fmt.Printf("Collected balances for %d clients\n", len(allBalances))
 
+				oldShardMap := currentPartition.ClientToShard
+
 				// Save the new mapping
 				fmt.Println("\nStep 2: Saving new shard mapping...")
 				if err := reshard.SaveMapping(newPartition, numShards); err != nil {
@@ -1095,12 +1097,45 @@ func examineNodes(nodes []string, clientIds []string, stopChan chan<- struct{}) 
 				}
 				fmt.Println("Resharding mapping saved successfully!")
 
-				// Restore balances to new shard assignments
-				fmt.Println("\nStep 4: Restoring balances to new shard assignments...")
+				fmt.Println("\nStep 3: Restoring balances to new shard assignments...")
 				if err := restoreBalancesToNewShards(allBalances, newPartition, numShards, nodesPerCluster); err != nil {
 					fmt.Printf("Warning: Failed to restore some balances: %v\n", err)
 				} else {
-					fmt.Printf("✓ Restored balances for %d clients\n", len(allBalances))
+					fmt.Printf("Restored balances for %d clients\n", len(allBalances))
+				}
+
+				fmt.Println("\n=== PrintReshard - Data Migration Records ===")
+				var triplets []string
+				migrationCount := 0
+
+				for clientID, newShard := range newPartition.ClientToShard {
+					oldShard := oldShardMap[clientID]
+
+					if oldShard != newShard {
+						triplet := fmt.Sprintf("(%s, c%d, c%d)", clientID, oldShard+1, newShard+1)
+						triplets = append(triplets, triplet)
+						migrationCount++
+					}
+				}
+
+				if migrationCount == 0 {
+					fmt.Println("No data records were moved between clusters.")
+				} else {
+					fmt.Printf("\nTotal records migrated: %d\n", migrationCount)
+				}
+				fmt.Println("=============================================")
+
+				if len(triplets) > 0 {
+					filename := "logs/reshard_migration.txt"
+					fileContent := fmt.Sprintf("# Reshard Migration Report\n# Format: (clientId, sourceCluster, destCluster)\n# Total migrations: %d\n\n", migrationCount)
+					for _, triplet := range triplets {
+						fileContent += triplet + "\n"
+					}
+					if err := os.WriteFile(filename, []byte(fileContent), 0644); err != nil {
+						fmt.Printf("Warning: Failed to write migration file: %v\n", err)
+					} else {
+						fmt.Printf("Migration triplets saved to: %s\n", filename)
+					}
 				}
 
 				fmt.Println("\nResharding completed successfully!")
