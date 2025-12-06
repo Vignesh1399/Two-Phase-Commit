@@ -68,12 +68,11 @@ func (OpType) EnumDescriptor() ([]byte, []int) {
 	return file_proto_paxos_proto_rawDescGZIP(), []int{0}
 }
 
-// Consistency levels for operations
 type ConsistencyLevel int32
 
 const (
-	ConsistencyLevel_LINEARIZABLE ConsistencyLevel = 0 // Strong consistency - default, goes through Paxos
-	ConsistencyLevel_EVENTUAL     ConsistencyLevel = 1 // Read from local node, may return stale data
+	ConsistencyLevel_LINEARIZABLE ConsistencyLevel = 0
+	ConsistencyLevel_EVENTUAL     ConsistencyLevel = 1
 )
 
 // Enum value maps for ConsistencyLevel.
@@ -115,14 +114,13 @@ func (ConsistencyLevel) EnumDescriptor() ([]byte, []int) {
 	return file_proto_paxos_proto_rawDescGZIP(), []int{1}
 }
 
-// Phase indicator for 2PC protocol
 type TwoPCPhase int32
 
 const (
-	TwoPCPhase_INTRA_SHARD TwoPCPhase = 0 // For intra-shard transactions
-	TwoPCPhase_PREPARE     TwoPCPhase = 1 // Prepare phase (P)
-	TwoPCPhase_COMMIT      TwoPCPhase = 2 // Commit phase (C)
-	TwoPCPhase_ABORT       TwoPCPhase = 3 // Abort phase (A)
+	TwoPCPhase_INTRA_SHARD TwoPCPhase = 0
+	TwoPCPhase_PREPARE     TwoPCPhase = 1
+	TwoPCPhase_COMMIT      TwoPCPhase = 2
+	TwoPCPhase_ABORT       TwoPCPhase = 3
 )
 
 // Enum value maps for TwoPCPhase.
@@ -168,7 +166,6 @@ func (TwoPCPhase) EnumDescriptor() ([]byte, []int) {
 	return file_proto_paxos_proto_rawDescGZIP(), []int{2}
 }
 
-// BallotNum composed of a sequence number and the proposer's unique ID.
 type BallotNum struct {
 	state                protoimpl.MessageState `protogen:"open.v1"`
 	BallotSequenceNumber int64                  `protobuf:"varint,1,opt,name=ballot_sequence_number,json=ballotSequenceNumber,proto3" json:"ballot_sequence_number,omitempty"`
@@ -221,14 +218,13 @@ func (x *BallotNum) GetProcessId() int64 {
 	return 0
 }
 
-// A transaction for a transfer between two clients.
 type Transaction struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	FromClientId     string                 `protobuf:"bytes,1,opt,name=from_client_id,json=fromClientId,proto3" json:"from_client_id,omitempty"`
 	ToClientId       string                 `protobuf:"bytes,2,opt,name=to_client_id,json=toClientId,proto3" json:"to_client_id,omitempty"`
 	Amount           int64                  `protobuf:"varint,3,opt,name=amount,proto3" json:"amount,omitempty"`
 	Op               OpType                 `protobuf:"varint,4,opt,name=op,proto3,enum=OpType" json:"op,omitempty"`
-	ConsistencyLevel ConsistencyLevel       `protobuf:"varint,5,opt,name=consistency_level,json=consistencyLevel,proto3,enum=ConsistencyLevel" json:"consistency_level,omitempty"` // Default: LINEARIZABLE
+	ConsistencyLevel ConsistencyLevel       `protobuf:"varint,5,opt,name=consistency_level,json=consistencyLevel,proto3,enum=ConsistencyLevel" json:"consistency_level,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -298,7 +294,6 @@ func (x *Transaction) GetConsistencyLevel() ConsistencyLevel {
 	return ConsistencyLevel_LINEARIZABLE
 }
 
-// The request sent from a client to a Paxos node to execute a transaction.
 type ClientRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Transaction   *Transaction           `protobuf:"bytes,1,opt,name=transaction,proto3" json:"transaction,omitempty"`
@@ -367,7 +362,6 @@ func (x *ClientRequest) GetReplyAddress() string {
 	return ""
 }
 
-// The reply sent back to the client after a transaction is processed.
 type ClientReply struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	BallotNumber  *BallotNum             `protobuf:"bytes,1,opt,name=ballot_number,json=ballotNumber,proto3" json:"ballot_number,omitempty"`
@@ -450,7 +444,7 @@ type AcceptRequest struct {
 	SequenceNumber int64                  `protobuf:"varint,2,opt,name=sequence_number,json=sequenceNumber,proto3" json:"sequence_number,omitempty"`
 	Message        *ClientRequest         `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
 	NodeId         string                 `protobuf:"bytes,4,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
-	Phase          TwoPCPhase             `protobuf:"varint,5,opt,name=phase,proto3,enum=TwoPCPhase" json:"phase,omitempty"` // Phase for 2PC transactions
+	Phase          TwoPCPhase             `protobuf:"varint,5,opt,name=phase,proto3,enum=TwoPCPhase" json:"phase,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -526,7 +520,7 @@ type Accepted struct {
 	SequenceNumber int64                  `protobuf:"varint,2,opt,name=sequence_number,json=sequenceNumber,proto3" json:"sequence_number,omitempty"`
 	Message        *ClientRequest         `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
 	NodeId         string                 `protobuf:"bytes,4,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
-	Phase          TwoPCPhase             `protobuf:"varint,5,opt,name=phase,proto3,enum=TwoPCPhase" json:"phase,omitempty"` // Phase for 2PC transactions
+	Phase          TwoPCPhase             `protobuf:"varint,5,opt,name=phase,proto3,enum=TwoPCPhase" json:"phase,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -601,7 +595,7 @@ type CommitRequest struct {
 	BallotNumber   *BallotNum             `protobuf:"bytes,1,opt,name=ballot_number,json=ballotNumber,proto3" json:"ballot_number,omitempty"`
 	SequenceNumber int64                  `protobuf:"varint,2,opt,name=sequence_number,json=sequenceNumber,proto3" json:"sequence_number,omitempty"`
 	Message        *ClientRequest         `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
-	Phase          TwoPCPhase             `protobuf:"varint,4,opt,name=phase,proto3,enum=TwoPCPhase" json:"phase,omitempty"` // Phase for 2PC transactions
+	Phase          TwoPCPhase             `protobuf:"varint,4,opt,name=phase,proto3,enum=TwoPCPhase" json:"phase,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -721,7 +715,7 @@ type AcceptLogEntry struct {
 	AcceptNum     *BallotNum             `protobuf:"bytes,1,opt,name=accept_num,json=acceptNum,proto3" json:"accept_num,omitempty"`
 	AcceptSeq     int64                  `protobuf:"varint,2,opt,name=accept_seq,json=acceptSeq,proto3" json:"accept_seq,omitempty"`
 	AcceptVal     *ClientRequest         `protobuf:"bytes,3,opt,name=accept_val,json=acceptVal,proto3" json:"accept_val,omitempty"`
-	Phase         TwoPCPhase             `protobuf:"varint,4,opt,name=phase,proto3,enum=TwoPCPhase" json:"phase,omitempty"` // Phase for 2PC transactions
+	Phase         TwoPCPhase             `protobuf:"varint,4,opt,name=phase,proto3,enum=TwoPCPhase" json:"phase,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1392,13 +1386,12 @@ func (*KillLeaderResponse) Descriptor() ([]byte, []int) {
 	return file_proto_paxos_proto_rawDescGZIP(), []int{22}
 }
 
-// Sent from coordinator to participant to start prepare phase
 type TwoPCPrepare struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	Transaction    *Transaction           `protobuf:"bytes,1,opt,name=transaction,proto3" json:"transaction,omitempty"`
 	Timestamp      int64                  `protobuf:"varint,2,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
 	ClientId       string                 `protobuf:"bytes,3,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
-	SequenceNumber int64                  `protobuf:"varint,4,opt,name=sequence_number,json=sequenceNumber,proto3" json:"sequence_number,omitempty"` // Sequence number assigned by coordinator
+	SequenceNumber int64                  `protobuf:"varint,4,opt,name=sequence_number,json=sequenceNumber,proto3" json:"sequence_number,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -1461,7 +1454,6 @@ func (x *TwoPCPrepare) GetSequenceNumber() int64 {
 	return 0
 }
 
-// Sent from participant to coordinator indicating prepare success
 type TwoPCPrepared struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	Transaction    *Transaction           `protobuf:"bytes,1,opt,name=transaction,proto3" json:"transaction,omitempty"`
@@ -1530,7 +1522,6 @@ func (x *TwoPCPrepared) GetSequenceNumber() int64 {
 	return 0
 }
 
-// Sent from coordinator to participant to commit the transaction
 type TwoPCCommit struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	Transaction    *Transaction           `protobuf:"bytes,1,opt,name=transaction,proto3" json:"transaction,omitempty"`
@@ -1599,7 +1590,6 @@ func (x *TwoPCCommit) GetSequenceNumber() int64 {
 	return 0
 }
 
-// Sent from coordinator to participant to abort the transaction
 type TwoPCAbort struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	Transaction    *Transaction           `protobuf:"bytes,1,opt,name=transaction,proto3" json:"transaction,omitempty"`
@@ -1668,7 +1658,6 @@ func (x *TwoPCAbort) GetSequenceNumber() int64 {
 	return 0
 }
 
-// Acknowledgment from participant to coordinator
 type TwoPCAck struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	Transaction    *Transaction           `protobuf:"bytes,1,opt,name=transaction,proto3" json:"transaction,omitempty"`
@@ -1825,7 +1814,6 @@ func (x *ResetStateResponse) GetSuccess() bool {
 	return false
 }
 
-// Resharding data migration messages
 type ClientBalanceEntry struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ClientId      string                 `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`

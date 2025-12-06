@@ -30,7 +30,6 @@ func (s *PaxosServer) Prepare(ctx context.Context, request *pb.PrepareRequest) (
 
 		log.Printf("[Node: %s] Node became follower after receiving prepare request from %s", s.NodeId, request.GetNodeId())
 		s.State = Follower
-		// is required?
 		s.ResetElectionTimer()
 
 		promise := &pb.Promise{

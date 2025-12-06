@@ -11,7 +11,6 @@ import (
 // StartCoordinator initiates the 2PC process as the Coordinator
 // This is called after the Coordinator Cluster has executed the PREPARE phase
 func (s *PaxosServer) StartCoordinator(ctx context.Context, seq int64, msg *pb.ClientRequest) {
-	// Only the Leader should run the coordinator logic
 	s.Mu.RLock()
 	isLeader := s.State == Leader
 	s.Mu.RUnlock()
@@ -30,7 +29,6 @@ func (s *PaxosServer) runCoordinatorLogic(seq int64, msg *pb.ClientRequest) {
 
 	log.Printf("[Node: %s] Coordinator starting 2PC for seq %d (Participant Shard: %d)", s.NodeId, seq, participantShard)
 
-	// 1. Send PREPARE to Participant cluster (broadcast to all nodes)
 	participantNodes := GetClusterPorts(participantShard, s.NodesPerCluster, s.NumShards)
 
 	prepareMsg := &pb.TwoPCPrepare{
@@ -51,7 +49,6 @@ func (s *PaxosServer) runCoordinatorLogic(seq int64, msg *pb.ClientRequest) {
 
 		_, err := client.TwoPCPrepareRPC(context.Background(), prepareMsg)
 		if err == nil {
-			// Success (Node is Leader and accepted)
 			log.Printf("[Node: %s] TwoPCPrepareRPC accepted by %s", s.NodeId, nodeAddr)
 			sent = true
 			break
@@ -66,7 +63,6 @@ func (s *PaxosServer) runCoordinatorLogic(seq int64, msg *pb.ClientRequest) {
 		return
 	}
 
-	// 2. Wait for PREPARED or ABORT response from participant
 	respChan := make(chan bool, 1)
 
 	s.CoordinatorStateMu.Lock()
@@ -81,7 +77,6 @@ func (s *PaxosServer) runCoordinatorLogic(seq int64, msg *pb.ClientRequest) {
 	}
 	s.CoordinatorStateMu.Unlock()
 
-	// Wait for response with timeout
 	select {
 	case success := <-respChan:
 		if success {
@@ -96,9 +91,6 @@ func (s *PaxosServer) runCoordinatorLogic(seq int64, msg *pb.ClientRequest) {
 		s.proposeAbort(seq, msg, "Timeout")
 	}
 
-	// NOTE: Do NOT delete CoordinatorState here!
-	// The state is needed by sendCommitToParticipant/sendAbortToParticipant
-	// to check for ACK. It will be cleaned up after ACK is received.
 }
 
 func (s *PaxosServer) proposeCommit(seq int64, msg *pb.ClientRequest) {
@@ -109,7 +101,7 @@ func (s *PaxosServer) proposeCommit(seq int64, msg *pb.ClientRequest) {
 
 	acceptReq := &pb.AcceptRequest{
 		BallotNumber:   currentBallot,
-		SequenceNumber: seq, // Same sequence as PREPARE
+		SequenceNumber: seq,
 		Message:        msg,
 		NodeId:         s.NodeId,
 		Phase:          pb.TwoPCPhase_COMMIT,
@@ -129,7 +121,7 @@ func (s *PaxosServer) proposeAbort(seq int64, msg *pb.ClientRequest, reason stri
 
 	acceptReq := &pb.AcceptRequest{
 		BallotNumber:   currentBallot,
-		SequenceNumber: seq, // Same sequence as PREPARE
+		SequenceNumber: seq,
 		Message:        msg,
 		NodeId:         s.NodeId,
 		Phase:          pb.TwoPCPhase_ABORT,
@@ -151,10 +143,8 @@ func (s *PaxosServer) sendCommitToParticipant(msg *pb.ClientRequest) {
 		ClientId:    msg.GetClientId(),
 	}
 
-	// Retry until ACK is received
 	stateKey := fmt.Sprintf("%d_%s", msg.GetTimestamp(), msg.GetClientId())
 	for {
-		// Check if ACK received
 		s.CoordinatorStateMu.RLock()
 		state, ok := s.CoordinatorState[stateKey]
 		if ok && state.DecisionAcked {
@@ -169,7 +159,6 @@ func (s *PaxosServer) sendCommitToParticipant(msg *pb.ClientRequest) {
 		}
 		s.CoordinatorStateMu.RUnlock()
 
-		// Send COMMIT to participant
 		for _, nodeAddr := range participantNodes {
 			if client, ok := s.ClusterConnections[nodeAddr]; ok {
 				_, err := client.TwoPCCommitRPC(context.Background(), commitMsg)
@@ -200,14 +189,12 @@ func (s *PaxosServer) sendAbortToParticipant(msg *pb.ClientRequest) {
 	// Retry until ACK is received
 	stateKey := fmt.Sprintf("%d_%s", msg.GetTimestamp(), msg.GetClientId())
 	for {
-		// Check if ACK received
 		s.CoordinatorStateMu.RLock()
 		state, ok := s.CoordinatorState[stateKey]
 		if ok && state.DecisionAcked {
 			s.CoordinatorStateMu.RUnlock()
 			log.Printf("[Node: %s] ACK received for ABORT, stopping retry", s.NodeId)
 
-			// Cleanup coordinator state now that ACK is received
 			s.CoordinatorStateMu.Lock()
 			delete(s.CoordinatorState, stateKey)
 			s.CoordinatorStateMu.Unlock()
@@ -215,7 +202,6 @@ func (s *PaxosServer) sendAbortToParticipant(msg *pb.ClientRequest) {
 		}
 		s.CoordinatorStateMu.RUnlock()
 
-		// Send ABORT to participant
 		for _, nodeAddr := range participantNodes {
 			if client, ok := s.ClusterConnections[nodeAddr]; ok {
 				_, err := client.TwoPCAbortRPC(context.Background(), abortMsg)

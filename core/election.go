@@ -91,13 +91,9 @@ func (s *PaxosServer) BecomeLeader() {
 	log.Printf("\n[Node: %s] Became Leader with ballot %v\n\n", s.NodeId, s.CurrentBallot)
 	go s.startHearBeat()
 	go s.ProposeNewView()
-	//log.Printf("\n[Node: %s] Became Leader with ballot %v\n\n", s.NodeId, s.CurrentBallot)
-	//go s.startHearBeat()
 }
 
 func (s *PaxosServer) HeartBeat(ctx context.Context, request *pb.HeartBeatRequest) (*emptypb.Empty, error) {
-	//log.Printf("[Node %s] HearBeat received from leader\n", s.NodeId)
-	//s.ElectionTimer.Stop()
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 	if IsDead(s.State) {

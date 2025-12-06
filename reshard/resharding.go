@@ -12,10 +12,10 @@ import (
 // WeightedGraph represents a weighted undirected graph
 type WeightedGraph struct {
 	NumVertices    int
-	ClientToVertex map[string]int // Map client ID to vertex index
-	VertexToClient map[int]string // Map vertex index to client ID
-	AdjList        map[int][]Edge // Adjacency list
-	EdgeCount      int            // Total edges (counting each undirected edge once)
+	ClientToVertex map[string]int
+	VertexToClient map[int]string
+	AdjList        map[int][]Edge
+	EdgeCount      int
 }
 
 // Edge represents a weighted edge in the graph
@@ -40,7 +40,6 @@ func BuildWeightedGraph(requests []RequestRecord) *WeightedGraph {
 		AdjList:        make(map[int][]Edge),
 	}
 
-	// Build set of unique client IDs
 	clientSet := make(map[string]bool)
 	for _, req := range requests {
 		if req.FromClientID != "" {
@@ -51,7 +50,6 @@ func BuildWeightedGraph(requests []RequestRecord) *WeightedGraph {
 		}
 	}
 
-	// Assign vertex indices to clients
 	idx := 0
 	for clientID := range clientSet {
 		graph.ClientToVertex[clientID] = idx
@@ -60,14 +58,12 @@ func BuildWeightedGraph(requests []RequestRecord) *WeightedGraph {
 	}
 	graph.NumVertices = idx
 
-	// Build edge weights (co-occurrence counts)
 	edgeWeights := make(map[string]int)
 	for _, req := range requests {
 		if req.OpType == "TRANSFER" && req.FromClientID != "" && req.ToClientID != "" {
 			v1 := graph.ClientToVertex[req.FromClientID]
 			v2 := graph.ClientToVertex[req.ToClientID]
 
-			// Normalize edge key (smaller vertex first)
 			var key string
 			if v1 < v2 {
 				key = fmt.Sprintf("%d-%d", v1, v2)
@@ -79,7 +75,6 @@ func BuildWeightedGraph(requests []RequestRecord) *WeightedGraph {
 		}
 	}
 
-	// Build adjacency list from edge weights
 	for key, weight := range edgeWeights {
 		parts := strings.Split(key, "-")
 		v1, _ := strconv.Atoi(parts[0])
@@ -103,12 +98,8 @@ func WriteMetisGraph(graph *WeightedGraph, filepath string) error {
 
 	writer := bufio.NewWriter(f)
 
-	// Header: nvtxs nedges fmt
-	// fmt=001 means edge weights only
 	fmt.Fprintf(writer, "%d %d 001\n", graph.NumVertices, graph.EdgeCount)
 
-	// For each vertex, write adjacency list with weights
-	// METIS uses 1-indexed vertices
 	for i := 0; i < graph.NumVertices; i++ {
 		neighbors := graph.AdjList[i]
 		var line []string
@@ -129,17 +120,14 @@ func WriteMetisGraph(graph *WeightedGraph, filepath string) error {
 func CallMetis(graphFile string, numPartitions int) ([]int, error) {
 	partFile := graphFile + ".part." + strconv.Itoa(numPartitions)
 
-	// Remove old partition file if exists
 	os.Remove(partFile)
 
-	// Call METIS: gpmetis <graphfile> <nparts>
 	cmd := exec.Command("gpmetis", graphFile, strconv.Itoa(numPartitions))
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		return nil, fmt.Errorf("METIS failed: %v\nOutput: %s\nPlease ensure METIS is installed (sudo apt-get install metis or brew install metis)", err, string(output))
 	}
 
-	// Read partition assignments
 	f, err := os.Open(partFile)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read partition file: %v", err)
@@ -157,7 +145,6 @@ func CallMetis(graphFile string, numPartitions int) ([]int, error) {
 		return nil, err
 	}
 
-	// Clean up METIS files
 	os.Remove(partFile)
 
 	return partitions, nil
@@ -170,14 +157,12 @@ func ComputeShardMapping(requests []RequestRecord, numShards int) (*Partition, e
 		return nil, fmt.Errorf("no transaction history available")
 	}
 
-	// Load existing mapping to preserve assignments for clients not in new history
 	existingMapping, err := LoadMapping()
 	var previousClientToShard map[string]int
 	if err == nil && existingMapping.MappingType == "custom" {
 		previousClientToShard = existingMapping.ClientToShard
 	}
 
-	// Build weighted graph
 	graph := BuildWeightedGraph(requests)
 
 	if graph.NumVertices == 0 {
@@ -188,40 +173,30 @@ func ComputeShardMapping(requests []RequestRecord, numShards int) (*Partition, e
 		return nil, fmt.Errorf("number of clients (%d) is less than number of shards (%d)", graph.NumVertices, numShards)
 	}
 
-	// Write graph to temporary file
 	graphFile := "data/reshard_graph.metis"
 	if err := WriteMetisGraph(graph, graphFile); err != nil {
 		return nil, fmt.Errorf("failed to write METIS graph: %v", err)
 	}
 	defer os.Remove(graphFile)
 
-	// Call METIS to partition the graph
 	partitionAssignments, err := CallMetis(graphFile, numShards)
 	if err != nil {
 		return nil, err
 	}
-
-	// Build partition mapping - start with previous mappings
 	partition := &Partition{
 		ClientToShard: make(map[string]int),
 		ShardSizes:    make(map[int]int),
 	}
-
-	// First, copy over previous custom mappings for clients NOT in new transaction history
 	for clientID, shard := range previousClientToShard {
-		// Only preserve if client is NOT in the new transaction history
 		if _, inNewHistory := graph.ClientToVertex[clientID]; !inNewHistory {
 			partition.ClientToShard[clientID] = shard
 			partition.ShardSizes[shard]++
 		}
 	}
 
-	// Then, apply new METIS assignments for clients in current transaction history
-	// These override any previous assignments
 	for vertexID, shardID := range partitionAssignments {
 		clientID := graph.VertexToClient[vertexID]
 
-		// If client was previously mapped and we're updating, adjust shard sizes
 		if prevShard, existed := partition.ClientToShard[clientID]; existed {
 			partition.ShardSizes[prevShard]--
 		}
@@ -230,7 +205,6 @@ func ComputeShardMapping(requests []RequestRecord, numShards int) (*Partition, e
 		partition.ShardSizes[shardID]++
 	}
 
-	// Calculate cross-shard metrics
 	partition.TotalTxns = len(requests)
 	for _, req := range requests {
 		if req.OpType == "TRANSFER" && req.FromClientID != "" && req.ToClientID != "" {
@@ -253,12 +227,10 @@ func GetCurrentPartition(requests []RequestRecord, numShards int) *Partition {
 		TotalTxns:     len(requests),
 	}
 
-	// Calculate current shard assignments using range partitioning
 	totalClients := getTotalClients()
 	clientsPerShard := (totalClients + numShards - 1) / numShards
 
 	for _, req := range requests {
-		// Assign fromClient
 		if req.FromClientID != "" {
 			if _, exists := partition.ClientToShard[req.FromClientID]; !exists {
 				clientID, _ := strconv.Atoi(req.FromClientID)
@@ -269,12 +241,11 @@ func GetCurrentPartition(requests []RequestRecord, numShards int) *Partition {
 				if shard < 1 {
 					shard = 1
 				}
-				partition.ClientToShard[req.FromClientID] = shard - 1 // METIS uses 0-indexed
+				partition.ClientToShard[req.FromClientID] = shard - 1
 				partition.ShardSizes[shard-1]++
 			}
 		}
 
-		// Assign toClient
 		if req.ToClientID != "" && req.OpType == "TRANSFER" {
 			if _, exists := partition.ClientToShard[req.ToClientID]; !exists {
 				clientID, _ := strconv.Atoi(req.ToClientID)
@@ -290,7 +261,6 @@ func GetCurrentPartition(requests []RequestRecord, numShards int) *Partition {
 			}
 		}
 
-		// Count cross-shard transactions
 		if req.OpType == "TRANSFER" && req.FromClientID != "" && req.ToClientID != "" {
 			fromShard := partition.ClientToShard[req.FromClientID]
 			toShard := partition.ClientToShard[req.ToClientID]

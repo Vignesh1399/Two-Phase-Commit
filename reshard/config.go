@@ -4,9 +4,9 @@ import "sync"
 
 // Config holds configuration for the resharding system
 type Config struct {
-	TotalClients    int // Total number of clients in the system (default: 9000)
-	NumShards       int // Number of shards (can be overridden at runtime)
-	NodesPerCluster int // Number of nodes per cluster/shard
+	TotalClients    int
+	NumShards       int
+	NodesPerCluster int
 }
 
 var (
@@ -15,7 +15,7 @@ var (
 )
 
 // InitializeConfig sets up the resharding configuration
-// This should be called once at startup from client main
+// This is called once at startup from client main
 func InitializeConfig(totalClients, numShards, nodesPerCluster int) {
 	configMu.Lock()
 	defer configMu.Unlock()
@@ -33,7 +33,6 @@ func GetConfig() *Config {
 	defer configMu.RUnlock()
 
 	if globalConfig == nil {
-		// Return default config if not initialized
 		return &Config{
 			TotalClients:    9000,
 			NumShards:       3,
@@ -41,7 +40,6 @@ func GetConfig() *Config {
 		}
 	}
 
-	// Return a copy to prevent external modifications
 	return &Config{
 		TotalClients:    globalConfig.TotalClients,
 		NumShards:       globalConfig.NumShards,

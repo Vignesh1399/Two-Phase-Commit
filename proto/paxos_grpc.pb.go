@@ -61,10 +61,8 @@ type PaxosClient interface {
 	PrintBalance(ctx context.Context, in *PrintBalanceRequest, opts ...grpc.CallOption) (*PrintBalanceResponse, error)
 	KillLeader(ctx context.Context, in *KillLeaderRequest, opts ...grpc.CallOption) (*KillLeaderResponse, error)
 	ResetState(ctx context.Context, in *ResetStateRequest, opts ...grpc.CallOption) (*ResetStateResponse, error)
-	// Resharding data migration RPCs
 	GetAllBalances(ctx context.Context, in *GetAllBalancesRequest, opts ...grpc.CallOption) (*GetAllBalancesResponse, error)
 	SetBalances(ctx context.Context, in *SetBalancesRequest, opts ...grpc.CallOption) (*SetBalancesResponse, error)
-	// 2PC RPCs for cross-shard transactions
 	TwoPCPrepareRPC(ctx context.Context, in *TwoPCPrepare, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	TwoPCPreparedRPC(ctx context.Context, in *TwoPCPrepared, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	TwoPCCommitRPC(ctx context.Context, in *TwoPCCommit, opts ...grpc.CallOption) (*emptypb.Empty, error)
@@ -308,10 +306,8 @@ type PaxosServer interface {
 	PrintBalance(context.Context, *PrintBalanceRequest) (*PrintBalanceResponse, error)
 	KillLeader(context.Context, *KillLeaderRequest) (*KillLeaderResponse, error)
 	ResetState(context.Context, *ResetStateRequest) (*ResetStateResponse, error)
-	// Resharding data migration RPCs
 	GetAllBalances(context.Context, *GetAllBalancesRequest) (*GetAllBalancesResponse, error)
 	SetBalances(context.Context, *SetBalancesRequest) (*SetBalancesResponse, error)
-	// 2PC RPCs for cross-shard transactions
 	TwoPCPrepareRPC(context.Context, *TwoPCPrepare) (*emptypb.Empty, error)
 	TwoPCPreparedRPC(context.Context, *TwoPCPrepared) (*emptypb.Empty, error)
 	TwoPCCommitRPC(context.Context, *TwoPCCommit) (*emptypb.Empty, error)

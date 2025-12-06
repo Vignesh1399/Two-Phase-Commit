@@ -15,7 +15,6 @@ import (
 )
 
 func (s *PaxosServer) PrintDB(ctx context.Context, request *pb.PrintDBRequest) (*pb.PrintDBResponse, error) {
-	// Hold lock only briefly to read server configuration
 	s.Mu.RLock()
 	shardId := s.GetNodeShardID(int(s.Port))
 	numShards := s.NumShards
@@ -26,7 +25,6 @@ func (s *PaxosServer) PrintDB(ctx context.Context, request *pb.PrintDBRequest) (
 		return &pb.PrintDBResponse{DbState: "Unknown Shard"}, nil
 	}
 
-	// Find all clients that belong to this shard using resharded mapping
 	totalClients := reshard.GetConfig().TotalClients
 	type clientBalance struct {
 		id      int
@@ -35,10 +33,8 @@ func (s *PaxosServer) PrintDB(ctx context.Context, request *pb.PrintDBRequest) (
 	resultChan := make(chan clientBalance, totalClients)
 	var wg sync.WaitGroup
 
-	// Check each client's shard assignment
 	for clientId := 1; clientId <= totalClients; clientId++ {
 		clientIdStr := strconv.Itoa(clientId)
-		// Use GetShardID which now uses resharded mapping
 		if s.GetShardID(clientIdStr) == shardId {
 			wg.Add(1)
 			go func(cid int, cidStr string) {
@@ -59,21 +55,16 @@ func (s *PaxosServer) PrintDB(ctx context.Context, request *pb.PrintDBRequest) (
 		}
 	}
 
-	// Wait for all goroutines to complete and close the channel
 	go func() {
 		wg.Wait()
 		close(resultChan)
 	}()
 
-	// Collect results from channel
 	results := make(map[int]string)
 	for result := range resultChan {
 		results[result.id] = result.balance
 	}
-
-	// Build dbState string in order
 	var dbState string
-	// Iterate through all clients in order to maintain sorted output
 	for clientId := 1; clientId <= totalClients; clientId++ {
 		if balance, ok := results[clientId]; ok {
 			clientKey := strconv.Itoa(clientId)
@@ -156,10 +147,8 @@ func (s *PaxosServer) PrintBalance(ctx context.Context, request *pb.PrintBalance
 		}
 	}
 
-	// Client is not locked, read balance from Redis normally
 	balance, err := s.RedisClient.Get(ctx, clientID).Result()
 	if err == redis.Nil {
-		// Client not found, return default balance
 		return &pb.PrintBalanceResponse{Balance: "10"}, nil
 	}
 	if err != nil {
@@ -176,18 +165,14 @@ func (s *PaxosServer) ResetState(ctx context.Context, request *pb.ResetStateRequ
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
-	// Stop election timer if it exists
 	if s.ElectionTimer != nil {
 		s.ElectionTimer.Stop()
 		s.ElectionTimer = nil
 	}
 
-	// Reset Paxos state variables (keep connection-related objects unchanged)
 	s.CurrentBallot = nil
 	s.State = Follower
 	s.LastPrepareReceived = time.Now()
-
-	// Reset Paxos data structures
 	s.AllAcceptedEntries = make(map[string]*pb.AcceptLogEntry)
 	s.HighAcceptedSequenceNumber = 0
 	s.NewViewLog = make([]string, 0)
@@ -196,7 +181,6 @@ func (s *PaxosServer) ResetState(ctx context.Context, request *pb.ResetStateRequ
 	s.Pending = make(map[string]*pb.AcceptLogEntry)
 	s.ExecutionMessage = make(map[string]string)
 
-	// Clear all Redis keys to ensure clean state
 	if s.RedisClient != nil {
 		err := s.RedisClient.FlushAll(ctx).Err()
 		if err != nil {
@@ -206,20 +190,17 @@ func (s *PaxosServer) ResetState(ctx context.Context, request *pb.ResetStateRequ
 		}
 	}
 
-	// Reset execution and voting maps
 	s.ExecWaiters = make(map[int64]chan ExecutionResult)
 	s.PreparePromises = make(map[int64][]*pb.Promise)
 	s.AcceptVotes = make(map[string]map[string]bool)
 	s.NewViewAcks = make(map[int64][]*pb.Accepted)
 	s.LastReplyTimestamp = make(map[string]int64)
 
-	// Reset 2PC state
 	s.LockMu.Lock()
 	s.LockTable = make(map[string]bool)
 	s.LockMu.Unlock()
 
 	s.CoordinatorStateMu.Lock()
-	// Close any open channels in coordinator states before clearing
 	for _, coordState := range s.CoordinatorState {
 		if coordState.PreparedChan != nil {
 			close(coordState.PreparedChan)
@@ -236,19 +217,6 @@ func (s *PaxosServer) ResetState(ctx context.Context, request *pb.ResetStateRequ
 	s.IdempotencyTable = make(map[string]string)
 	s.IdempotencyMu.Unlock()
 
-	// Note: We keep the following unchanged as they are connection-related or configuration:
-	// - RedisClient (connection)
-	// - NodeId (configuration)
-	// - Port (configuration)
-	// - Peers (configuration)
-	// - Connections (connection map)
-	// - ClusterConnections (connection map)
-	// - ReplyClients (connection map)
-	// - NodesPerCluster (configuration)
-	// - NumShards (configuration)
-
-	// If this is the first node in its cluster (port ends with 01), make it leader immediately
-	// For cluster 1: 50101, cluster 2: 50201, cluster 3: 50301
 	if int(s.Port)%100 == 1 {
 		s.CurrentBallot = &pb.BallotNum{
 			BallotSequenceNumber: 0,

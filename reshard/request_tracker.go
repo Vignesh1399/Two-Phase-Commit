@@ -15,7 +15,7 @@ type RequestRecord struct {
 	FromClientID string
 	ToClientID   string
 	Amount       int64
-	OpType       string // "READ" or "TRANSFER"
+	OpType       string
 }
 
 // logEntry represents a log request to be written asynchronously
@@ -28,17 +28,13 @@ type logEntry struct {
 }
 
 var (
-	// File access synchronization
 	fileMu    sync.Mutex
 	logFile   *os.File
 	logWriter *csv.Writer
 
-	// Async logging channel and control
-	logChannel chan logEntry
-	stopChan   chan struct{}
-	writerWg   sync.WaitGroup
-
-	// Tracker state
+	logChannel         chan logEntry
+	stopChan           chan struct{}
+	writerWg           sync.WaitGroup
 	trackerInitialized bool
 	trackerMu          sync.RWMutex
 )
@@ -46,8 +42,8 @@ var (
 var TransactionHistoryFile = "data/transaction_history.csv"
 
 const (
-	logBufferSize = 1000                   // Buffer size for async logging channel
-	flushInterval = 100 * time.Millisecond // Auto-flush interval
+	logBufferSize = 1000
+	flushInterval = 100 * time.Millisecond
 )
 
 // InitializeTracker initializes the transaction tracking system with async logging
@@ -56,17 +52,15 @@ func InitializeTracker() error {
 	defer trackerMu.Unlock()
 
 	if trackerInitialized {
-		return nil // Already initialized
+		return nil
 	}
 
-	// Check if file exists
 	fileMu.Lock()
 	fileExists := false
 	if _, err := os.Stat(TransactionHistoryFile); err == nil {
 		fileExists = true
 	}
 
-	// Open file in append mode
 	var err error
 	logFile, err = os.OpenFile(TransactionHistoryFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 	if err != nil {
@@ -76,7 +70,6 @@ func InitializeTracker() error {
 
 	logWriter = csv.NewWriter(logFile)
 
-	// Write header if new file
 	if !fileExists {
 		header := []string{"Timestamp", "FromClientID", "ToClientID", "Amount", "OpType"}
 		if err := logWriter.Write(header); err != nil {
@@ -87,11 +80,9 @@ func InitializeTracker() error {
 	}
 	fileMu.Unlock()
 
-	// Initialize async logging
 	logChannel = make(chan logEntry, logBufferSize)
 	stopChan = make(chan struct{})
 
-	// Start background writer goroutine
 	writerWg.Add(1)
 	go backgroundWriter()
 
@@ -109,7 +100,6 @@ func backgroundWriter() {
 	for {
 		select {
 		case entry := <-logChannel:
-			// Write entry to file (with lock)
 			fileMu.Lock()
 			if logWriter != nil {
 				record := []string{
@@ -124,7 +114,6 @@ func backgroundWriter() {
 			fileMu.Unlock()
 
 		case <-ticker.C:
-			// Periodic flush
 			fileMu.Lock()
 			if logWriter != nil {
 				logWriter.Flush()
@@ -132,7 +121,6 @@ func backgroundWriter() {
 			fileMu.Unlock()
 
 		case <-stopChan:
-			// Drain remaining entries
 			for {
 				select {
 				case entry := <-logChannel:
@@ -149,7 +137,6 @@ func backgroundWriter() {
 					}
 					fileMu.Unlock()
 				default:
-					// No more entries, flush and exit
 					fileMu.Lock()
 					if logWriter != nil {
 						logWriter.Flush()
@@ -171,13 +158,9 @@ func CloseTracker() error {
 		return nil
 	}
 
-	// Signal background writer to stop
 	close(stopChan)
-
-	// Wait for background writer to finish
 	writerWg.Wait()
 
-	// Close file (with lock)
 	fileMu.Lock()
 	defer fileMu.Unlock()
 
@@ -202,11 +185,9 @@ func LogRequest(fromClientID, toClientID string, amount int64, opType string) {
 	defer trackerMu.RUnlock()
 
 	if !trackerInitialized {
-		// Silently ignore if not initialized
 		return
 	}
 
-	// Send to channel (non-blocking with timeout)
 	entry := logEntry{
 		fromClientID: fromClientID,
 		toClientID:   toClientID,
@@ -217,16 +198,12 @@ func LogRequest(fromClientID, toClientID string, amount int64, opType string) {
 
 	select {
 	case logChannel <- entry:
-		// Successfully queued
 	default:
-		// Channel full, drop request (or could block briefly)
-		// This prevents blocking transaction processing
 	}
 }
 
 // LoadRecentRequests loads the last N requests from the history file
 func LoadRecentRequests(n int) ([]RequestRecord, error) {
-	// Lock to prevent concurrent reads during file operations
 	fileMu.Lock()
 	defer fileMu.Unlock()
 
@@ -245,12 +222,9 @@ func LoadRecentRequests(n int) ([]RequestRecord, error) {
 		return nil, fmt.Errorf("failed to read CSV: %v", err)
 	}
 
-	// Skip header
 	if len(records) > 0 {
 		records = records[1:]
 	}
-
-	// Get last N records
 	startIdx := 0
 	if len(records) > n {
 		startIdx = len(records) - n
@@ -282,14 +256,12 @@ func ClearHistory() error {
 	trackerMu.Lock()
 	defer trackerMu.Unlock()
 
-	// Stop background writer
 	if trackerInitialized {
 		close(stopChan)
 		writerWg.Wait()
 	}
 
 	fileMu.Lock()
-	// Close existing file
 	if logWriter != nil {
 		logWriter.Flush()
 		logWriter = nil
@@ -300,7 +272,6 @@ func ClearHistory() error {
 	}
 	fileMu.Unlock()
 
-	// Remove file (with lock)
 	fileMu.Lock()
 	err := os.Remove(TransactionHistoryFile)
 	fileMu.Unlock()
@@ -310,8 +281,6 @@ func ClearHistory() error {
 	}
 
 	trackerInitialized = false
-
-	// Reinitialize
 	trackerMu.Unlock()
 	initErr := InitializeTracker()
 	trackerMu.Lock()

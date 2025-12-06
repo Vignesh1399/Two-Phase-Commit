@@ -3,7 +3,6 @@ import "google/protobuf/empty.proto";
 
 option go_package = "./proto";
 
-// BallotNum composed of a sequence number and the proposer's unique ID.
 message BallotNum {
   int64 ballot_sequence_number = 1;
   int64 process_id = 2;
@@ -14,30 +13,26 @@ enum OpType {
   READ = 1;
 }
 
-// Consistency levels for operations
 enum ConsistencyLevel {
-  LINEARIZABLE = 0;  // Strong consistency - default, goes through Paxos
-  EVENTUAL = 1;      // Read from local node, may return stale data
+  LINEARIZABLE = 0;
+  EVENTUAL = 1;
 }
 
-// Phase indicator for 2PC protocol
 enum TwoPCPhase {
-  INTRA_SHARD = 0;      // For intra-shard transactions
-  PREPARE = 1;   // Prepare phase (P)
-  COMMIT = 2;    // Commit phase (C)
-  ABORT = 3;     // Abort phase (A)
+  INTRA_SHARD = 0;
+  PREPARE = 1;
+  COMMIT = 2;
+  ABORT = 3;
 }
 
-// A transaction for a transfer between two clients.
 message Transaction {
   string from_client_id = 1;
   string to_client_id = 2;
   int64 amount = 3;
   OpType op = 4;
-  ConsistencyLevel consistency_level = 5;  // Default: LINEARIZABLE
+  ConsistencyLevel consistency_level = 5;
 }
 
-// The request sent from a client to a Paxos node to execute a transaction.
 message ClientRequest {
   Transaction transaction = 1;
   int64 timestamp = 2;
@@ -45,7 +40,6 @@ message ClientRequest {
   string reply_address = 4;
 }
 
-// The reply sent back to the client after a transaction is processed.
 message ClientReply {
   BallotNum ballot_number = 1; 
   int64 timestamp = 2;
@@ -59,7 +53,7 @@ message AcceptRequest {
   int64 sequence_number = 2;
   ClientRequest message = 3;
   string node_id = 4;
-  TwoPCPhase phase = 5;  // Phase for 2PC transactions
+  TwoPCPhase phase = 5;
 }
 
 message Accepted {
@@ -67,14 +61,14 @@ message Accepted {
   int64 sequence_number = 2;
   ClientRequest message = 3;
   string node_id = 4;
-  TwoPCPhase phase = 5;  // Phase for 2PC transactions
+  TwoPCPhase phase = 5;
 }
 
 message CommitRequest {
   BallotNum ballot_number = 1;
   int64 sequence_number = 2;
   ClientRequest message = 3;
-  TwoPCPhase phase = 4;  // Phase for 2PC transactions
+  TwoPCPhase phase = 4;
 }
 
 message PrepareRequest {
@@ -86,7 +80,7 @@ message AcceptLogEntry {
     BallotNum accept_num = 1;
     int64 accept_seq = 2;
     ClientRequest accept_val = 3;
-    TwoPCPhase phase = 4;  // Phase for 2PC transactions
+    TwoPCPhase phase = 4;
 }
 
 message Promise {
@@ -139,17 +133,13 @@ message KillLeaderRequest {}
 
 message KillLeaderResponse {}
 
-// ============ 2PC Protocol Messages ============
-
-// Sent from coordinator to participant to start prepare phase
 message TwoPCPrepare {
   Transaction transaction = 1;
   int64 timestamp = 2;
   string client_id = 3;
-  int64 sequence_number = 4;  // Sequence number assigned by coordinator
+  int64 sequence_number = 4;
 }
 
-// Sent from participant to coordinator indicating prepare success
 message TwoPCPrepared {
   Transaction transaction = 1;
   int64 timestamp = 2;
@@ -157,7 +147,6 @@ message TwoPCPrepared {
   int64 sequence_number = 4;
 }
 
-// Sent from coordinator to participant to commit the transaction
 message TwoPCCommit {
   Transaction transaction = 1;
   int64 timestamp = 2;
@@ -165,7 +154,6 @@ message TwoPCCommit {
   int64 sequence_number = 4;
 }
 
-// Sent from coordinator to participant to abort the transaction
 message TwoPCAbort {
   Transaction transaction = 1;
   int64 timestamp = 2;
@@ -173,7 +161,6 @@ message TwoPCAbort {
   int64 sequence_number = 4;
 }
 
-// Acknowledgment from participant to coordinator
 message TwoPCAck {
   Transaction transaction = 1;
   int64 timestamp = 2;
@@ -188,7 +175,6 @@ message ResetStateResponse {
   bool success = 1;
 }
 
-// Resharding data migration messages
 message ClientBalanceEntry {
   string client_id = 1;
   int64 balance = 2;
@@ -231,11 +217,9 @@ service Paxos {
   rpc KillLeader(KillLeaderRequest) returns (KillLeaderResponse) {}
   rpc ResetState(ResetStateRequest) returns (ResetStateResponse) {}
   
-  // Resharding data migration RPCs
   rpc GetAllBalances(GetAllBalancesRequest) returns (GetAllBalancesResponse) {}
   rpc SetBalances(SetBalancesRequest) returns (SetBalancesResponse) {}
   
-  // 2PC RPCs for cross-shard transactions
   rpc TwoPCPrepareRPC(TwoPCPrepare) returns (google.protobuf.Empty) {}
   rpc TwoPCPreparedRPC(TwoPCPrepared) returns (google.protobuf.Empty) {}
   rpc TwoPCCommitRPC(TwoPCCommit) returns (google.protobuf.Empty) {}

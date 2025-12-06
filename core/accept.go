@@ -97,7 +97,6 @@ func (s *PaxosServer) AcceptReply(ctx context.Context, accepted *pb.Accepted) (*
 			go s.sendCommit(context.Background(), peerAddr, commitReq)
 		}
 
-		// After quorum, send notifications to coordinator/participant based on phase
 		msg := accepted.GetMessage()
 		tx := msg.GetTransaction()
 		fromClient := tx.GetFromClientId()
@@ -105,17 +104,11 @@ func (s *PaxosServer) AcceptReply(ctx context.Context, accepted *pb.Accepted) (*
 		myShard := s.GetNodeShardID(int(s.Port))
 		fromShard := s.GetShardID(fromClient)
 
-		// Determine if we're coordinator or participant
 		isCoordinator := fromShard == myShard
-
-		// EVENTUAL CONSISTENCY: Send early reply when quorum is reached
-		// For INTRA_SHARD and COMMIT phases, send reply immediately without waiting for execution
-		// Only applies when client requests EVENTUAL consistency
 		if (phase == pb.TwoPCPhase_INTRA_SHARD || phase == pb.TwoPCPhase_COMMIT) &&
 			tx.GetConsistencyLevel() == pb.ConsistencyLevel_EVENTUAL {
 			replyAddr := msg.GetReplyAddress()
 			if replyAddr != "" {
-				// Clean up ExecWaiters to prevent duplicate reply from waitForConsensusAndReply
 				if s.ExecWaiters != nil {
 					if ch, ok := s.ExecWaiters[seq]; ok {
 						close(ch)
@@ -135,7 +128,7 @@ func (s *PaxosServer) AcceptReply(ctx context.Context, accepted *pb.Accepted) (*
 						Timestamp:    msg.GetTimestamp(),
 						ClientId:     msg.GetClientId(),
 						Result:       true,
-						Value:        "Accepted", // Early reply before execution completes
+						Value:        "Accepted",
 					}
 					_, err := client.Reply(context.Background(), reply)
 					if err != nil {
@@ -150,14 +143,12 @@ func (s *PaxosServer) AcceptReply(ctx context.Context, accepted *pb.Accepted) (*
 		switch phase {
 		case pb.TwoPCPhase_COMMIT:
 			if isCoordinator {
-				// We're coordinator, send COMMIT to participant
 				go s.sendCommitToParticipant(msg)
 			} else {
 				go s.sendAckToCoordinator(msg)
 			}
 		case pb.TwoPCPhase_ABORT:
 			if isCoordinator {
-				// We're coordinator, send ABORT to participant
 				go s.sendAbortToParticipant(msg)
 			} else {
 				go s.sendAckToCoordinator(msg)
@@ -165,7 +156,6 @@ func (s *PaxosServer) AcceptReply(ctx context.Context, accepted *pb.Accepted) (*
 		}
 
 		s.Mu.Unlock()
-		// Commit Locally / Trigger Execution
 		s.Commit(context.Background(), commitReq)
 		s.Mu.Lock()
 	}
@@ -176,7 +166,6 @@ func (s *PaxosServer) AcceptReply(ctx context.Context, accepted *pb.Accepted) (*
 func (s *PaxosServer) BroadcastAccept(ctx context.Context, request *pb.AcceptRequest) {
 	s.Mu.Lock()
 
-	// No need to reset state anymore as we use unique keys for each phase
 	key := GetEntryKey(request.SequenceNumber, request.Phase)
 
 	if s.AcceptVotes == nil {
@@ -187,7 +176,6 @@ func (s *PaxosServer) BroadcastAccept(ctx context.Context, request *pb.AcceptReq
 	}
 	s.AcceptVotes[key][s.NodeId] = true
 
-	// Update AllAcceptedEntries for self (Leader) so we have the latest state for NewView
 	s.AllAcceptedEntries[key] = &pb.AcceptLogEntry{
 		AcceptNum: request.BallotNumber,
 		AcceptSeq: request.SequenceNumber,

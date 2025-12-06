@@ -21,7 +21,6 @@ func (s *PaxosServer) GetAllBalances(ctx context.Context, request *pb.GetAllBala
 	isLeader := s.State == Leader
 	s.Mu.RUnlock()
 
-	// Only leader should export balances for consistency
 	if !isLeader {
 		log.Printf("[Node: %s] GetAllBalances called on non-leader, returning empty", s.NodeId)
 		return &pb.GetAllBalancesResponse{Balances: []*pb.ClientBalanceEntry{}}, nil
@@ -36,11 +35,9 @@ func (s *PaxosServer) GetAllBalances(ctx context.Context, request *pb.GetAllBala
 	var balances []*pb.ClientBalanceEntry
 	totalClients := reshard.GetConfig().TotalClients
 
-	// Get balances for all clients that belong to this shard
 	for clientId := 1; clientId <= totalClients; clientId++ {
 		clientIdStr := strconv.Itoa(clientId)
 
-		// Check if this client belongs to this shard
 		if s.GetShardID(clientIdStr) == shardId {
 			balanceStr, err := redisClient.Get(ctx, clientIdStr).Result()
 
@@ -78,7 +75,6 @@ func (s *PaxosServer) SetBalances(ctx context.Context, request *pb.SetBalancesRe
 
 	log.Printf("[Node: %s] Setting %d client balances", nodeId, len(request.Balances))
 
-	// Use pipeline for efficient batch updates
 	pipe := redisClient.Pipeline()
 	for _, entry := range request.Balances {
 		pipe.Set(ctx, entry.ClientId, entry.Balance, 0)

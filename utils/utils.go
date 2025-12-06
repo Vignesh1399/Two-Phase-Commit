@@ -128,7 +128,7 @@ func CallResetState(nodesPerCluster, numShards int) {
 	}
 
 	log.Println("Servers restarted successfully. Waiting for them to initialize...")
-	time.Sleep(3 * time.Second) // Wait for servers to come up
+	time.Sleep(3 * time.Second)
 }
 
 func CallCleanupScript(nodesPerCluster, numShards int) {

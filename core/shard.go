@@ -25,7 +25,6 @@ func (s *PaxosServer) GetNodeShardID(port int) int {
 }
 
 func GetClusterPorts(shardId int, nodesPerCluster int, numShards int) []string {
-	// Calculate base port: 50100 for shard 1, 50200 for shard 2, etc.
 	base := 50100 + (shardId-1)*100
 
 	var ports []string
