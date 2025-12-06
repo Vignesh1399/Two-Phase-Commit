@@ -1,6 +1,6 @@
 ## Getting Started
 ```sh
-./start.sh
+go run ./client --csv=data/testcases.csv
 ```
 ## References
 1. https://go.dev/doc/
