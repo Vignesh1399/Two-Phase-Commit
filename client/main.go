@@ -54,7 +54,7 @@ type TransactionInfo struct {
 type TransactionSet struct {
 	id        string
 	commands  []Command
-	liveNodes []string // e.g., ["n1", "n2", "n3"]
+	liveNodes []string
 }
 
 var (
@@ -69,8 +69,8 @@ var (
 	listenerAddress string
 
 	timestampCounter int64
-	nodesPerCluster  int // Number of nodes per cluster
-	numShards        int // Number of shards
+	nodesPerCluster  int
+	numShards        int
 )
 
 func initShardLeaders() {
@@ -108,8 +108,6 @@ func updateShardLeaderFromReply(reply *proto.ClientReply) {
 
 	leaderAddr := fmt.Sprintf("localhost:%d", processID)
 
-	// Determine shard based on port ranges
-	// Each shard uses ports: 50100+shard*100+1 to 50100+shard*100+nodesPerCluster
 	var shardID int
 	shardID = 0
 	for shard := 1; shard <= numShards; shard++ {
@@ -161,10 +159,6 @@ func getNodeAddress(nodeName string) string {
 		return ""
 	}
 
-	// Calculate which cluster and position within cluster
-	// Node numbering: n1, n2, ..., n(nodesPerCluster) = Shard 1
-	// n(nodesPerCluster+1), ..., n(2*nodesPerCluster) = Shard 2
-	// etc.
 	shard := (nodeNum - 1) / nodesPerCluster
 	positionInCluster := ((nodeNum - 1) % nodesPerCluster) + 1
 
@@ -462,9 +456,6 @@ func fireTransactionsInParallel(transactionSet TransactionSet, clients map[strin
 		return
 	}
 
-	//log.Println("Starting to fire transactions for set", transactionSet.id)
-
-	// wait group
 	var wg sync.WaitGroup
 
 	for _, tx := range transactions {
@@ -523,10 +514,10 @@ func sendTransactionToNode(client *Client, tx TransactionInfo, timestamp int64, 
 }
 
 // collectAllBalances retrieves all client balances from each shard leader before resharding
-func collectAllBalances(numShards, nodesPerCluster int) (map[string]int64, error) {
+func collectAllBalances(numShards int) (map[string]int64, error) {
 	allBalances := make(map[string]int64)
 
-	// Contact leader of each shard (use tracked leaders instead of assuming first node)
+	// Contact leader of each shard
 	for shard := 1; shard <= numShards; shard++ {
 		shardLeadersMu.RLock()
 		leaderAddr := shardLeaders[shard]
@@ -745,10 +736,9 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 			// Signal to stop transaction processing
 			close(stopChan)
 			time.Sleep(2 * time.Second)
-			// Close all connections before reset to prevent memory leaks
 			closeAllConnections()
 			utils.CallResetState(nodesPerCluster, numShards)
-			initShardLeaders() // Reset shard leaders to default after reset
+			initShardLeaders()
 			return
 		case "4":
 			maxNode := numShards * nodesPerCluster
@@ -804,7 +794,6 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 				continue
 			}
 		case "6":
-			// PrintBalance
 			fmt.Print("Enter client ID: ")
 			clientInput, _ := reader.ReadString('\n')
 			clientInput = strings.TrimSpace(clientInput)
@@ -813,15 +802,11 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 				continue
 			}
 
-			// Determine which shard this client belongs to
-			// Use reshard.GetShardForClient: checks for custom mapping first, falls back to range
 			shard := reshard.GetShardForClient(clientInput, numShards)
 
-			// Get all nodes in that shard
 			basePort := 50100 + (shard-1)*100
 			var balances []string
 
-			// Query each node in the shard
 			for i := 1; i <= nodesPerCluster; i++ {
 				nodeNum := (shard-1)*nodesPerCluster + i
 				nodeAddr := fmt.Sprintf("localhost:%d", basePort+i)
@@ -846,17 +831,12 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 				}
 			}
 
-			// Print in the format: PrintBalance(4005): n4: 8, n5: 8, n6: 10
 			fmt.Printf("PrintBalance(%s): %s\n", clientInput, strings.Join(balances, ", "))
 		case "7":
-			// Performance Benchmark
-			// Close all connections before reset to prevent memory leaks
 			closeAllConnections()
 			utils.CallResetState(nodesPerCluster, numShards)
-			initShardLeaders() // Reset shard leaders to default after reset
+			initShardLeaders()
 
-			// Ensure connections to all nodes exist (especially important if some nodes
-			// were in dead state initially and didn't have connections established)
 			log.Println("Ensuring connections to all nodes after reset...")
 			for _, nodeAddr := range nodes {
 				_, err := getPaxosClientForNode(nodeAddr)
@@ -1020,8 +1000,8 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 				testDuration,
 				listenerAddress,
 				listener,
-				nodeClients, // Pass existing clients
-				&connMu,     // Pass mutex for accessing clients
+				nodeClients,
+				&connMu,
 			)
 
 			if err != nil {
@@ -1029,10 +1009,8 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 				continue
 			}
 
-			// Print results
 			benchmark.PrintResults(results)
 
-			// Update main's shard leaders with benchmark's learned leaders
 			benchmarkLeaders := benchmark.GetShardLeaders()
 			shardLeadersMu.Lock()
 			for shard, leader := range benchmarkLeaders {
@@ -1043,10 +1021,8 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 			}
 			shardLeadersMu.Unlock()
 		case "8":
-			// Resharding
 			fmt.Println("\n--- Resharding System ---")
 
-			// Ask for window size
 			fmt.Print("Enter number of recent transactions to analyze (default: 200): ")
 			windowInput, _ := reader.ReadString('\n')
 			windowInput = strings.TrimSpace(windowInput)
@@ -1057,7 +1033,6 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 				}
 			}
 
-			// Load recent transactions
 			fmt.Printf("Loading last %d transactions...\n", windowSize)
 			requests, err := reshard.LoadRecentRequests(windowSize)
 			if err != nil {
@@ -1074,12 +1049,9 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 
 			fmt.Printf("Loaded %d transactions\n", len(requests))
 
-			// Analyze current partitioning
 			fmt.Println("\nAnalyzing current (range-based) partitioning...")
 			currentPartition := reshard.GetCurrentPartition(requests, numShards)
 			reshard.PrintPartitionStats(currentPartition, "Current Partitioning (Range-Based)")
-
-			// Compute new partitioning using METIS
 			fmt.Println("\nComputing optimal partitioning using METIS...")
 			newPartition, err := reshard.ComputeShardMapping(requests, numShards)
 			if err != nil {
@@ -1103,11 +1075,11 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 			confirmInput = strings.TrimSpace(strings.ToLower(confirmInput))
 
 			if confirmInput == "y" || confirmInput == "yes" {
-				// Step 1: Collect current balances from all shard leaders
+				// Collect current balances from all shard leaders
 				fmt.Println("\n--- Data Migration Process ---")
 				fmt.Println("Step 1: Collecting current balances from shard leaders..")
 
-				allBalances, err := collectAllBalances(numShards, nodesPerCluster)
+				allBalances, err := collectAllBalances(numShards)
 				if err != nil {
 					fmt.Printf("Failed to collect balances: %v\n", err)
 					fmt.Println("Resharding cancelled.")
@@ -1115,7 +1087,7 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 				}
 				fmt.Printf("Collected balances for %d clients\n", len(allBalances))
 
-				// Step 2: Save the new mapping
+				// Save the new mapping
 				fmt.Println("\nStep 2: Saving new shard mapping...")
 				if err := reshard.SaveMapping(newPartition, numShards); err != nil {
 					fmt.Printf("Failed to save mapping: %v\n", err)
@@ -1123,7 +1095,7 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 				}
 				fmt.Println("Resharding mapping saved successfully!")
 
-				// Step 4: Restore balances to new shard assignments
+				// Restore balances to new shard assignments
 				fmt.Println("\nStep 4: Restoring balances to new shard assignments...")
 				if err := restoreBalancesToNewShards(allBalances, newPartition, numShards, nodesPerCluster); err != nil {
 					fmt.Printf("Warning: Failed to restore some balances: %v\n", err)
@@ -1229,8 +1201,6 @@ func main() {
 
 	log.Printf("Using %d shards with %d nodes per cluster (total: %d nodes)", numShards, nodesPerCluster, numShards*nodesPerCluster)
 
-	// Initialize resharding configuration
-	// Defaulting to 9000 clients as per project spec, but this makes it configurable
 	reshard.InitializeConfig(9000, numShards, nodesPerCluster)
 
 	initShardLeaders()
@@ -1251,7 +1221,6 @@ func main() {
 	}()
 
 	clients := make(map[string]*Client)
-	// Initialize Clients based on config
 	totalClients := reshard.GetConfig().TotalClients
 	for i := 1; i <= totalClients; i++ {
 		clientId := strconv.Itoa(i)
@@ -1298,7 +1267,7 @@ func main() {
 	defer reshard.CloseTracker()
 
 	utils.CallResetState(nodesPerCluster, numShards)
-	initShardLeaders() // Reset shard leaders to default after reset
+	initShardLeaders()
 
 	for _, transactionSet := range transactionSets {
 		fmt.Printf("Press 'y' to process Set %s, or 'n' to exit, or 's' to skip: ", transactionSet.id)
@@ -1310,13 +1279,10 @@ func main() {
 				configureLiveNodes(transactionSet.liveNodes)
 			}
 
-			// Channel to signal stopping transaction processing
 			stopChan := make(chan struct{})
 
-			// Start transaction processing in a goroutine (non-blocking)
 			go executeCommands(transactionSet, clients, stopChan)
 
-			// Examine nodes - when user exits, stopChan will be closed
 			examineNodes(nodes, stopChan)
 
 		} else if strings.ToLower(input) == "s" {
