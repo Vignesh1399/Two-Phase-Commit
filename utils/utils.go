@@ -101,14 +101,15 @@ func CallKillLeader(nodes []string) {
 			//log.Printf("Failed to connect to node %s: %v", node, err)
 			continue
 		}
-		defer conn.Close()
 
 		client := pb.NewPaxosClient(conn)
 		_, err = client.KillLeader(context.Background(), &pb.KillLeaderRequest{})
 		if err != nil {
+			conn.Close()
 			log.Printf("Error calling KillLeader on node %s: %v", node, err)
 			continue
 		} else {
+			conn.Close()
 			log.Printf("Killed leader on node (%s)", node)
 			return
 		}

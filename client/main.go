@@ -753,12 +753,11 @@ func examineNodes(nodes []string, clientIds []string, stopChan chan<- struct{}) 
 			}
 			nodeName := fmt.Sprintf("n%d", nodeNum)
 			nodeAddr := getNodeAddress(nodeName)
-			conn, err := utils.Connect(nodeAddr)
+			paxosClient, err := getPaxosClientForNode(nodeAddr)
 			if err != nil {
+				log.Println("Could not connect to node", nodeNum, "error", err)
 				continue
 			}
-			defer conn.Close()
-			paxosClient := proto.NewPaxosClient(conn)
 			ctx := context.Background()
 			_, err = paxosClient.KillRessurrect(ctx, &proto.KillRessurrectRequest{
 				Alive: false,
@@ -779,13 +778,11 @@ func examineNodes(nodes []string, clientIds []string, stopChan chan<- struct{}) 
 			}
 			nodeName := fmt.Sprintf("n%d", nodeNum)
 			nodeAddr := getNodeAddress(nodeName)
-			conn, err := utils.Connect(nodeAddr)
+			paxosClient, err := getPaxosClientForNode(nodeAddr)
 			if err != nil {
-				//log.Println("Could not connect to node", i, "error", err)
+				log.Println("Could not connect to node", nodeNum, "error", err)
 				continue
 			}
-			defer conn.Close()
-			paxosClient := proto.NewPaxosClient(conn)
 			ctx := context.Background()
 			_, err = paxosClient.KillRessurrect(ctx, &proto.KillRessurrectRequest{
 				Alive: true,
