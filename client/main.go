@@ -13,6 +13,7 @@ import (
 	"paxos/proto"
 	"paxos/reshard"
 	"paxos/utils"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -1329,6 +1330,7 @@ func main() {
 			for clientId := range clientIdSet {
 				clientIds = append(clientIds, clientId)
 			}
+			sort.Strings(clientIds)
 
 			stopChan := make(chan struct{})
 
