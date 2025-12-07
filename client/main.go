@@ -755,7 +755,6 @@ func examineNodes(nodes []string, clientIds []string, stopChan chan<- struct{}) 
 			nodeAddr := getNodeAddress(nodeName)
 			paxosClient, err := getPaxosClientForNode(nodeAddr)
 			if err != nil {
-				log.Println("Could not connect to node", nodeNum, "error", err)
 				continue
 			}
 			ctx := context.Background()
@@ -780,7 +779,7 @@ func examineNodes(nodes []string, clientIds []string, stopChan chan<- struct{}) 
 			nodeAddr := getNodeAddress(nodeName)
 			paxosClient, err := getPaxosClientForNode(nodeAddr)
 			if err != nil {
-				log.Println("Could not connect to node", nodeNum, "error", err)
+				//log.Println("Could not connect to node", i, "error", err)
 				continue
 			}
 			ctx := context.Background()
