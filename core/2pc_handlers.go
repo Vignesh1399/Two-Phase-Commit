@@ -99,7 +99,7 @@ func (s *PaxosServer) waitForPrepareAndNotifyCoordinator(seq int64, prepareReq *
 		state, ok := s.RequestState[key]
 		s.Mu.RUnlock()
 
-		if ok && state == Executed {
+		if ok && (state == Committed || state == Executed) {
 			s.sendPreparedToCoordinator(prepareReq)
 			return
 		}
@@ -107,7 +107,7 @@ func (s *PaxosServer) waitForPrepareAndNotifyCoordinator(seq int64, prepareReq *
 		time.Sleep(5 * time.Millisecond)
 	}
 
-	log.Printf("[Node: %s] Timeout waiting for PREPARE seq %d to execute", s.NodeId, seq)
+	log.Printf("[Node: %s] Timeout waiting for PREPARE seq %d to commit/execute", s.NodeId, seq)
 }
 
 func (s *PaxosServer) sendPreparedToCoordinator(prepareReq *pb.TwoPCPrepare) {
