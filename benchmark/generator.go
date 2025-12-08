@@ -7,6 +7,7 @@ import (
 	"os"
 	"paxos/reshard"
 	"strconv"
+	"sync"
 	"time"
 )
 
@@ -60,9 +61,6 @@ func GenerateWorkload(config WorkloadConfig) error {
 		return fmt.Errorf("failed to write header: %v", err)
 	}
 
-	// Initialize random number generator
-	r := rand.New(rand.NewSource(time.Now().UnixNano()))
-
 	// Determine hot and cold client sets based on HotspotSize
 	hotClients := make([]int, config.HotspotSize)
 	for i := 0; i < config.HotspotSize; i++ {
@@ -77,40 +75,56 @@ func GenerateWorkload(config WorkloadConfig) error {
 	// Calculate clients per shard for cross-shard determination
 	clientsPerShard := (config.NumClients + config.NumShards - 1) / config.NumShards
 
-	// Generate transactions
+	// Mutex for protecting CSV writes
+	var writeMu sync.Mutex
+	var wg sync.WaitGroup
+
+	// Generate transactions in parallel using goroutines
 	for i := 0; i < config.TotalTransactions; i++ {
-		var record []string
+		wg.Add(1)
+		go func(txIndex int) {
+			defer wg.Done()
 
-		// First decide: cross-shard or intra-shard
-		isCrossShard := r.Intn(100) < config.CrossShardPercent
+			// Each goroutine has its own random source to avoid contention
+			r := rand.New(rand.NewSource(time.Now().UnixNano() + int64(txIndex)))
 
-		if isCrossShard {
-			// Cross-shard transactions are always writes (need two clients in different shards)
-			fromClientID := selectClient(r, hotClients, coldClients, config.HotspotPercent)
-			toClientID := selectCrossShardClient(r, fromClientID, config.NumClients, config.NumShards, clientsPerShard)
-			amount := r.Intn(10) + 1
-			record = []string{"1", fmt.Sprintf("(%d,%d,%d)", fromClientID, toClientID, amount), ""}
-		} else {
-			// Intra-shard: can be read-only or write
-			isReadOnly := r.Intn(100) < config.ReadOnlyPercent
+			var record []string
 
-			if isReadOnly {
-				// Generate read transaction: (clientID)
-				clientID := selectClient(r, hotClients, coldClients, config.HotspotPercent)
-				record = []string{"1", fmt.Sprintf("(%d)", clientID), ""}
-			} else {
-				// Generate intra-shard write transaction: (fromClientID, toClientID, amount)
+			// First decide: cross-shard or intra-shard
+			isCrossShard := r.Intn(100) < config.CrossShardPercent
+
+			if isCrossShard {
+				// Cross-shard transactions are always writes (need two clients in different shards)
 				fromClientID := selectClient(r, hotClients, coldClients, config.HotspotPercent)
-				toClientID := selectSameShardClient(r, fromClientID, config.NumClients, config.NumShards, clientsPerShard, hotClients, coldClients, config.HotspotPercent)
+				toClientID := selectCrossShardClient(r, fromClientID, config.NumClients, config.NumShards, clientsPerShard)
 				amount := r.Intn(10) + 1
 				record = []string{"1", fmt.Sprintf("(%d,%d,%d)", fromClientID, toClientID, amount), ""}
-			}
-		}
+			} else {
+				// Intra-shard: can be read-only or write
+				isReadOnly := r.Intn(100) < config.ReadOnlyPercent
 
-		if err := writer.Write(record); err != nil {
-			return fmt.Errorf("failed to write record: %v", err)
-		}
+				if isReadOnly {
+					// Generate read transaction: (clientID)
+					clientID := selectClient(r, hotClients, coldClients, config.HotspotPercent)
+					record = []string{"1", fmt.Sprintf("(%d)", clientID), ""}
+				} else {
+					// Generate intra-shard write transaction: (fromClientID, toClientID, amount)
+					fromClientID := selectClient(r, hotClients, coldClients, config.HotspotPercent)
+					toClientID := selectSameShardClient(r, fromClientID, config.NumClients, config.NumShards, clientsPerShard, hotClients, coldClients, config.HotspotPercent)
+					amount := r.Intn(10) + 1
+					record = []string{"1", fmt.Sprintf("(%d,%d,%d)", fromClientID, toClientID, amount), ""}
+				}
+			}
+
+			// Lock and write to file
+			writeMu.Lock()
+			writer.Write(record)
+			writeMu.Unlock()
+		}(i)
 	}
+
+	// Wait for all goroutines to complete
+	wg.Wait()
 
 	return nil
 }
