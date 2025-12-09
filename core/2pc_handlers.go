@@ -53,17 +53,14 @@ func (s *PaxosServer) TwoPCPrepareRPC(ctx context.Context, req *pb.TwoPCPrepare)
 		return &emptypb.Empty{}, nil
 	}
 
-	// Acquire lock on receiver
 	if !s.TryAcquireLock(toClient) {
 		log.Printf("[Node: %s] Participant failed to acquire lock on %s", s.NodeId, toClient)
 
-		// Send ABORT back to coordinator
 		go s.sendAbortToCoordinator(req)
 
 		return &emptypb.Empty{}, nil
 	}
 
-	// Propose PREPARE to local Paxos cluster
 	clientReq := &pb.ClientRequest{
 		Transaction: req.Transaction,
 		Timestamp:   req.Timestamp,
@@ -111,7 +108,6 @@ func (s *PaxosServer) waitForPrepareAndNotifyCoordinator(seq int64, prepareReq *
 }
 
 func (s *PaxosServer) sendPreparedToCoordinator(prepareReq *pb.TwoPCPrepare) {
-	// Broadcast to all nodes in coordinator cluster
 	fromClient := prepareReq.Transaction.GetFromClientId()
 	coordinatorShard := s.GetShardID(fromClient)
 	coordinatorNodes := GetClusterPorts(coordinatorShard, s.NodesPerCluster, s.NumShards)
@@ -245,7 +241,7 @@ func (s *PaxosServer) TwoPCCommitRPC(ctx context.Context, req *pb.TwoPCCommit) (
 
 	acceptReq := &pb.AcceptRequest{
 		BallotNumber:   currentBallot,
-		SequenceNumber: prepareSeq, // Same sequence as PREPARE
+		SequenceNumber: prepareSeq,
 		Message:        clientReq,
 		NodeId:         s.NodeId,
 		Phase:          pb.TwoPCPhase_COMMIT,

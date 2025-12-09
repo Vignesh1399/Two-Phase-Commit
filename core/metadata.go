@@ -109,21 +109,17 @@ func (s *PaxosServer) PrintBalance(ctx context.Context, request *pb.PrintBalance
 		return &pb.PrintBalanceResponse{Balance: "ERROR: client_id required"}, nil
 	}
 
-	// Check if client is locked
 	isLocked := s.IsLocked(clientID)
 
 	s.Mu.RLock()
 	defer s.Mu.RUnlock()
 
 	if isLocked {
-		// Client is locked, try to find WAL entry
-		// Search through Pending entries to find the sequence number for this client
 		var walSeq int64 = -1
 		for key, entry := range s.Pending {
 			if entry.Phase == pb.TwoPCPhase_PREPARE && entry.AcceptVal != nil {
 				tx := entry.AcceptVal.GetTransaction()
 				if tx != nil {
-					// Check if this client is involved (either sender or receiver)
 					if tx.GetFromClientId() == clientID || tx.GetToClientId() == clientID {
 						walSeq = entry.AcceptSeq
 						log.Printf("[Node: %s] Found pending PREPARE for locked client %s at seq %d (key: %s)", s.NodeId, clientID, walSeq, key)
@@ -133,7 +129,6 @@ func (s *PaxosServer) PrintBalance(ctx context.Context, request *pb.PrintBalance
 			}
 		}
 
-		// If we found a WAL entry, read from it
 		if walSeq != -1 {
 			walKey := fmt.Sprintf("wal:%d", walSeq)
 			walBalance, err := s.RedisClient.Get(ctx, walKey).Result()

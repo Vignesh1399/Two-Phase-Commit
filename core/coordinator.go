@@ -151,7 +151,6 @@ func (s *PaxosServer) sendCommitToParticipant(msg *pb.ClientRequest) {
 			s.CoordinatorStateMu.RUnlock()
 			log.Printf("[Node: %s] ACK received for COMMIT, stopping retry", s.NodeId)
 
-			// Cleanup coordinator state now that ACK is received
 			s.CoordinatorStateMu.Lock()
 			delete(s.CoordinatorState, stateKey)
 			s.CoordinatorStateMu.Unlock()
@@ -169,7 +168,6 @@ func (s *PaxosServer) sendCommitToParticipant(msg *pb.ClientRequest) {
 			}
 		}
 
-		// Wait before retry
 		time.Sleep(5 * time.Millisecond)
 	}
 }
@@ -186,7 +184,6 @@ func (s *PaxosServer) sendAbortToParticipant(msg *pb.ClientRequest) {
 		ClientId:    msg.GetClientId(),
 	}
 
-	// Retry until ACK is received
 	stateKey := fmt.Sprintf("%d_%s", msg.GetTimestamp(), msg.GetClientId())
 	for {
 		s.CoordinatorStateMu.RLock()
@@ -212,7 +209,6 @@ func (s *PaxosServer) sendAbortToParticipant(msg *pb.ClientRequest) {
 			}
 		}
 
-		// Wait before retry
 		time.Sleep(5 * time.Millisecond)
 	}
 }

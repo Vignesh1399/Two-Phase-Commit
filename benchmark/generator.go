@@ -25,7 +25,6 @@ type WorkloadConfig struct {
 
 // GenerateWorkload creates a benchmark workload CSV file based on the configuration
 func GenerateWorkload(config WorkloadConfig) error {
-	// Validate configuration
 	if config.ReadOnlyPercent < 0 || config.ReadOnlyPercent > 100 {
 		return fmt.Errorf("ReadOnlyPercent must be between 0 and 100")
 	}

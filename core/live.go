@@ -24,7 +24,7 @@ func (s *PaxosServer) KillRessurrect(ctx context.Context, request *pb.KillRessur
 		if s.ElectionTimer != nil {
 			s.ElectionTimer.Stop()
 		}
-		// Release all locks held by this node
+
 		s.ReleaseAllLocks()
 	}
 	return &emptypb.Empty{}, nil
@@ -39,7 +39,7 @@ func (s *PaxosServer) KillLeader(ctx context.Context, request *pb.KillLeaderRequ
 		if s.ElectionTimer != nil {
 			s.ElectionTimer.Stop()
 		}
-		// Release all locks held by this node
+
 		s.ReleaseAllLocks()
 		return &pb.KillLeaderResponse{}, nil
 	}
