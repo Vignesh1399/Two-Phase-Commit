@@ -1012,7 +1012,7 @@ func examineNodes(nodes []string, clientIds []string, stopChan chan<- struct{}) 
 			shardLeadersMu.Lock()
 			for shard, leader := range benchmarkLeaders {
 				if shardLeaders[shard] != leader {
-					log.Printf("Syncing shard %d leader from benchmark: %s -> %s", shard, shardLeaders[shard], leader)
+					// log.Printf("Syncing shard %d leader from benchmark: %s -> %s", shard, shardLeaders[shard], leader)
 					shardLeaders[shard] = leader
 				}
 			}
