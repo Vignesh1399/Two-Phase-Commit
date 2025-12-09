@@ -128,7 +128,7 @@ func updateShardLeaderFromReply(reply *proto.ClientReply) {
 	defer shardLeadersMu.Unlock()
 
 	if shardLeaders[shardID] != leaderAddr {
-		log.Printf("Updating Leader for Shard %d: %s -> %s", shardID, shardLeaders[shardID], leaderAddr)
+		// log.Printf("Updating Leader for Shard %d: %s -> %s", shardID, shardLeaders[shardID], leaderAddr)
 		shardLeaders[shardID] = leaderAddr
 	}
 }
@@ -1120,7 +1120,7 @@ func examineNodes(nodes []string, clientIds []string, stopChan chan<- struct{}) 
 				} else {
 					fmt.Printf("\nTotal records migrated: %d\n", migrationCount)
 				}
-				fmt.Println("=============================================")
+				fmt.Println("----------------------------------------------")
 
 				if len(triplets) > 0 {
 					filename := "logs/reshard_migration.txt"

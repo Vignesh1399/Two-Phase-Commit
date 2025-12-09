@@ -78,7 +78,7 @@ func updateShardLeaderFromReply(reply *pb.ClientReply, numShards int, nodesPerCl
 	defer shardLeadersMu.Unlock()
 
 	if shardLeaders[shardID] != leaderAddr {
-		log.Printf("Benchmark: Updating Leader for Shard %d: %s -> %s", shardID, shardLeaders[shardID], leaderAddr)
+		// log.Printf("Benchmark: Updating Leader for Shard %d: %s -> %s", shardID, shardLeaders[shardID], leaderAddr)
 		shardLeaders[shardID] = leaderAddr
 	}
 }
@@ -316,7 +316,7 @@ func RunBenchmark(
 				}
 
 				if txErr != nil {
-					log.Printf("[ERROR] Request failed to send: %v", txErr)
+					// log.Printf("[ERROR] Request failed to send: %v", txErr)
 					listener.Deregister(tx.FromID, timestamp)
 				} else {
 					select {
