@@ -414,6 +414,17 @@ func (s *PaxosServer) executeAbort(ctx context.Context, seq int64, msg *pb.Clien
 		return "Ignored", true, nil
 	}
 
+	idempotencyKey := fmt.Sprintf("tx_id:%s_%d", msg.GetClientId(), msg.GetTimestamp())
+
+	s.IdempotencyMu.RLock()
+	status, exists := s.IdempotencyTable[idempotencyKey]
+	s.IdempotencyMu.RUnlock()
+
+	if exists && status == "aborted" {
+		log.Printf("[Node: %s] Abort already executed for seq %d (idempotency key exists), skipping.", s.NodeId, seq)
+		return "Aborted", true, nil
+	}
+
 	if !s.IsLocked(targetClient) {
 		log.Printf("[Node: %s] Abort already executed for seq %d (lock not held), skipping.", s.NodeId, seq)
 		return "Aborted", true, nil
@@ -421,6 +432,10 @@ func (s *PaxosServer) executeAbort(ctx context.Context, seq int64, msg *pb.Clien
 
 	s.UndoFromWAL(ctx, seq, targetClient)
 	s.ReleaseLock(targetClient)
+
+	s.IdempotencyMu.Lock()
+	s.IdempotencyTable[idempotencyKey] = "aborted"
+	s.IdempotencyMu.Unlock()
 
 	return "Aborted", true, nil
 }
