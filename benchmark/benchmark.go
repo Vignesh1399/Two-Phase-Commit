@@ -355,7 +355,7 @@ func RunBenchmark(
 			metricsMu.Unlock()
 		}(tx, currentIndex)
 
-		time.Sleep(1 * time.Millisecond)
+		time.Sleep(650 * time.Microsecond)
 	}
 
 DONE:
