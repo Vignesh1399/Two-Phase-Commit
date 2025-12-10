@@ -447,22 +447,40 @@ func fireTransactionsInParallel(transactionSet TransactionSet, clients map[strin
 		return
 	}
 
-	var wg sync.WaitGroup
+	var sendWg sync.WaitGroup
+	sendWg.Add(len(transactions))
 
 	for _, tx := range transactions {
-		wg.Go(func() {
+		go func() {
 			client := clients[tx.fromId]
 			timestamp := atomic.AddInt64(&timestampCounter, 1)
-			success := false
 			leaderAddr := getLeaderForClient(tx.fromId)
 			shardId := getShardID(tx.fromId)
-			for !success {
-				success = trySendTransaction(client, tx, timestamp, shardId, leaderAddr)
+
+			sent := trySendTransactionOnce(client, tx, timestamp, leaderAddr)
+			sendWg.Done()
+
+			if !sent {
+				success := false
+				for !success {
+					success = trySendTransaction(client, tx, timestamp, shardId, leaderAddr)
+				}
 			}
-		})
+		}()
 	}
-	wg.Wait()
-	//log.Println("Finished executing", len(transactions), "transactions in set", transactionSet.id)
+	sendWg.Wait()
+}
+
+func trySendTransactionOnce(client *Client, tx TransactionInfo, timestamp int64, leaderAddr string) bool {
+	paxosClient, err := getPaxosClientForNode(leaderAddr)
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), client.timeout)
+	defer cancel()
+
+	_, err = client.SubmitTransaction(ctx, paxosClient, tx, timestamp)
+	return err == nil
 }
 
 func trySendTransaction(client *Client, tx TransactionInfo, timestamp int64, shardId int, leaderAddr string) bool {
@@ -599,16 +617,13 @@ func executeFailNode(nodeName string) {
 		return
 	}
 
-	conn, err := utils.Connect(nodeAddr)
+	paxosClient, err := getPaxosClientForNode(nodeAddr)
 	if err != nil {
 		log.Printf("Could not connect to node %s (%s): %v", nodeName, nodeAddr, err)
 		return
 	}
-	defer conn.Close()
 
-	paxosClient := proto.NewPaxosClient(conn)
 	ctx := context.Background()
-
 	_, err = paxosClient.KillRessurrect(ctx, &proto.KillRessurrectRequest{
 		Alive: false,
 	})
@@ -626,14 +641,12 @@ func executeRecoverNode(nodeName string) {
 		return
 	}
 
-	conn, err := utils.Connect(nodeAddr)
+	paxosClient, err := getPaxosClientForNode(nodeAddr)
 	if err != nil {
 		log.Printf("Could not connect to node %s (%s): %v", nodeName, nodeAddr, err)
 		return
 	}
-	defer conn.Close()
 
-	paxosClient := proto.NewPaxosClient(conn)
 	ctx := context.Background()
 	_, err = paxosClient.KillRessurrect(ctx, &proto.KillRessurrectRequest{
 		Alive: true,
@@ -664,12 +677,11 @@ func configureLiveNodes(liveNodes []string) {
 			continue
 		}
 
-		conn, err := utils.Connect(nodeAddr)
+		paxosClient, err := getPaxosClientForNode(nodeAddr)
 		if err != nil {
 			continue
 		}
 
-		paxosClient := proto.NewPaxosClient(conn)
 		ctx := context.Background()
 
 		if liveNodeMap[nodeName] {
@@ -687,7 +699,6 @@ func configureLiveNodes(liveNodes []string) {
 				// log.Printf("Configured node %s (%s) as dead", nodeName, nodeAddr)
 			}
 		}
-		conn.Close()
 	}
 }
 
