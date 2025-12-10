@@ -109,7 +109,9 @@ message KillRessurrectRequest {
   bool alive = 1;
 }
 
-message PrintDBRequest {}
+message PrintDBRequest {
+  repeated string client_ids = 1;
+}
 
 message PrintDBResponse {
   string db_state = 1;

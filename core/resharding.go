@@ -41,7 +41,7 @@ func (s *PaxosServer) GetAllBalances(ctx context.Context, request *pb.GetAllBala
 		if s.GetShardID(clientIdStr) == shardId {
 			balanceStr, err := redisClient.Get(ctx, clientIdStr).Result()
 
-			var balance int64 = 10 // default balance
+			var balance int64 = 10
 			if err == nil {
 				balance, _ = strconv.ParseInt(balanceStr, 10, 64)
 			} else if err != redis.Nil {

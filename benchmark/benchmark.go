@@ -59,8 +59,6 @@ func updateShardLeaderFromReply(reply *pb.ClientReply, numShards int, nodesPerCl
 
 	leaderAddr := fmt.Sprintf("localhost:%d", processID)
 
-	// Determine shard based on port ranges
-	// Each shard uses ports: 50100+shard*100+1 to 50100+shard*100+nodesPerCluster
 	var shardID int
 	shardID = 0
 	for shard := 1; shard <= numShards; shard++ {
@@ -80,12 +78,11 @@ func updateShardLeaderFromReply(reply *pb.ClientReply, numShards int, nodesPerCl
 	defer shardLeadersMu.Unlock()
 
 	if shardLeaders[shardID] != leaderAddr {
-		log.Printf("Benchmark: Updating Leader for Shard %d: %s -> %s", shardID, shardLeaders[shardID], leaderAddr)
+		// log.Printf("Benchmark: Updating Leader for Shard %d: %s -> %s", shardID, shardLeaders[shardID], leaderAddr)
 		shardLeaders[shardID] = leaderAddr
 	}
 }
 
-// ParseCSV reads transactions from a CSV file
 func ParseCSV(csvPath string) ([]BenchmarkTransaction, error) {
 	file, err := os.Open(csvPath)
 	if err != nil {
@@ -102,7 +99,7 @@ func ParseCSV(csvPath string) ([]BenchmarkTransaction, error) {
 	var transactions []BenchmarkTransaction
 	for i, record := range records {
 		if i == 0 {
-			continue // Skip header
+			continue
 		}
 		if len(record) < 2 {
 			continue
@@ -130,13 +127,11 @@ func parseTransaction(cmdString string) (BenchmarkTransaction, error) {
 	parts := strings.Split(inner, ",")
 
 	if len(parts) == 1 {
-		// Read: (Sender)
 		return BenchmarkTransaction{
 			FromID: strings.TrimSpace(parts[0]),
 			OpType: pb.OpType_READ,
 		}, nil
 	} else if len(parts) == 3 {
-		// Transfer: (Sender, Receiver, Amount)
 		amt, err := strconv.Atoi(strings.TrimSpace(parts[2]))
 		if err != nil {
 			return BenchmarkTransaction{}, fmt.Errorf("invalid amount: %v", err)
@@ -152,7 +147,6 @@ func parseTransaction(cmdString string) (BenchmarkTransaction, error) {
 	return BenchmarkTransaction{}, fmt.Errorf("unknown transaction format: %s", cmdString)
 }
 
-// ResponseListener interface for benchmark
 type ResponseListener interface {
 	Register(clientId string, timestamp int64) chan *pb.ClientReply
 	Deregister(clientId string, timestamp int64)
@@ -185,7 +179,6 @@ func broadcastToShard(
 				return
 			}
 
-			// Use a short timeout for broadcast
 			reqCtx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
 			defer cancel()
 
@@ -204,7 +197,6 @@ func broadcastToShard(
 	return fmt.Errorf("failed to broadcast to any node in shard %d", shardID)
 }
 
-// RunBenchmark executes a performance benchmark
 func RunBenchmark(
 	csvPath string,
 	nodes []string,
@@ -213,14 +205,12 @@ func RunBenchmark(
 	testDuration time.Duration,
 	listenerAddress string,
 	listener ResponseListener,
-	nodeClients map[string]pb.PaxosClient, // Pre-established clients
-	connMu *sync.Mutex, // Mutex for accessing nodeClients
+	nodeClients map[string]pb.PaxosClient,
+	connMu *sync.Mutex,
 ) (*BenchmarkResults, error) {
 
-	// Initialize timestamp counter
 	atomic.StoreInt64(&timestampCounter, time.Now().UnixNano())
 
-	// Load transactions from CSV
 	transactions, err := ParseCSV(csvPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse CSV: %v", err)
@@ -232,19 +222,15 @@ func RunBenchmark(
 
 	log.Printf("Loaded %d transactions from CSV", len(transactions))
 
-	// Initialize transaction tracker for resharding
 	if err := reshard.InitializeTracker(); err != nil {
 		log.Printf("Warning: Failed to initialize transaction tracker: %v", err)
 	}
-
-	// Initialize shard leaders
 	shardLeaders = make(map[int]string)
 	for shard := 1; shard <= numShards; shard++ {
 		basePort := 50100 + (shard-1)*100
 		shardLeaders[shard] = fmt.Sprintf("localhost:%d", basePort+1)
 	}
 
-	// Metrics tracking
 	var metricsMu sync.Mutex
 	var latencies []time.Duration
 	var totalTransactions int64
@@ -253,7 +239,6 @@ func RunBenchmark(
 	var completedRequests int64
 	startTime := time.Now()
 
-	// Create context with timeout for test duration
 	testCtx, testCancel := context.WithTimeout(context.Background(), testDuration)
 	defer testCancel()
 
@@ -261,11 +246,9 @@ func RunBenchmark(
 
 	log.Printf("Starting benchmark test for %v...", testDuration)
 
-	// Continuously submit transactions cycling through the list
 	var txIndex int64 = 0
 
 	for {
-		// Check if test duration has expired
 		select {
 		case <-testCtx.Done():
 			log.Printf("Test duration expired, stopping new transaction submissions...")
@@ -273,11 +256,9 @@ func RunBenchmark(
 		default:
 		}
 
-		// Cycle through transactions
 		currentIndex := atomic.AddInt64(&txIndex, 1)
 		tx := transactions[int(currentIndex-1)%len(transactions)]
 
-		// Launch goroutine for this transaction
 		wg.Add(1)
 		go func(tx BenchmarkTransaction, txNum int64) {
 			defer wg.Done()
@@ -285,23 +266,17 @@ func RunBenchmark(
 			txStartTime := time.Now()
 			timestamp := getUniqueTimestamp()
 
-			// Register with listener to receive the result
 			replyCh := listener.Register(tx.FromID, timestamp)
 
-			// Submit transaction
 			var txErr error
 			var txSuccess bool
 			var txCompleted bool
 
-			// Try to submit the transaction to the appropriate shard
 			shardID := getShardID(tx.FromID, numShards)
 
-			// Get current leader from the map
 			shardLeadersMu.RLock()
 			leaderAddr := shardLeaders[shardID]
 			shardLeadersMu.RUnlock()
-
-			// Get client from pre-established clients map
 			connMu.Lock()
 			client, ok := nodeClients[leaderAddr]
 			connMu.Unlock()
@@ -326,7 +301,6 @@ func RunBenchmark(
 				_, txErr = client.Request(requestCtx, request)
 				requestCancel()
 
-				// Log transaction for resharding analysis
 				if txErr == nil {
 					opTypeStr := "READ"
 					if tx.OpType == pb.OpType_TRANSFER {
@@ -336,27 +310,21 @@ func RunBenchmark(
 				}
 
 				if txErr != nil {
-					// Leader failed, try broadcasting to all nodes in the shard
-					// log.Printf("[WARN] Leader request failed, broadcasting to shard %d: %v", shardID, txErr)
 					broadcastCtx, broadcastCancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 					txErr = broadcastToShard(broadcastCtx, request, shardID, nodesPerCluster, nodeClients, connMu)
 					broadcastCancel()
 				}
 
 				if txErr != nil {
-					// Request failed to send
-					log.Printf("[ERROR] Request failed to send: %v", txErr)
+					// log.Printf("[ERROR] Request failed to send: %v", txErr)
 					listener.Deregister(tx.FromID, timestamp)
 				} else {
 					select {
 					case reply := <-replyCh:
-						// Got reply from listener - this is the actual transaction result
 						txSuccess = reply.GetResult() || reply.GetValue() == "Failure: Insufficient funds"
 						if !txSuccess {
-							//log.Printf("[WARN] Transaction marked as failed by server")
 							txErr = fmt.Errorf("transaction failed")
 						}
-						// Update shard leader information from the reply
 						updateShardLeaderFromReply(reply, numShards, nodesPerCluster)
 					case <-testCtx.Done():
 						// log.Printf("Test duration expired, stopping new transaction submissions...")
@@ -366,7 +334,6 @@ func RunBenchmark(
 				}
 			}
 
-			// Check if transaction completed within test duration
 			txEndTime := time.Now()
 			if txEndTime.Before(startTime.Add(testDuration)) {
 				txCompleted = true
@@ -374,7 +341,6 @@ func RunBenchmark(
 
 			latency := txEndTime.Sub(txStartTime)
 
-			// Update metrics
 			metricsMu.Lock()
 			totalTransactions++
 			if txErr == nil && txSuccess {
@@ -389,28 +355,20 @@ func RunBenchmark(
 			metricsMu.Unlock()
 		}(tx, currentIndex)
 
-		// Small delay to avoid overwhelming the system
-		time.Sleep(1 * time.Millisecond)
+		time.Sleep(650 * time.Microsecond)
 	}
 
 DONE:
-	// Wait for test duration to expire
-	// The `testCtx.Done()` is already handled by the `goto DONE` in the loop.
-	// We just need to wait for in-flight transactions.
 	endTime := time.Now()
 	totalDuration := endTime.Sub(startTime)
 	log.Printf("Test duration expired. Waiting for in-flight transactions to complete...")
 
-	// Give some time for in-flight transactions to complete
 	time.Sleep(2 * time.Second)
 
-	// Wait for all goroutines to finish
 	wg.Wait()
 
 	metricsMu.Lock()
 	defer metricsMu.Unlock()
-
-	// Calculate average latency
 	var avgLatency time.Duration
 	if len(latencies) > 0 {
 		var totalLatency time.Duration
@@ -420,7 +378,6 @@ DONE:
 		avgLatency = totalLatency / time.Duration(len(latencies))
 	}
 
-	// Calculate throughput (transactions per second)
 	var throughput float64
 	if totalDuration.Seconds() > 0 {
 		throughput = float64(completedRequests) / totalDuration.Seconds()
@@ -438,7 +395,6 @@ DONE:
 	}, nil
 }
 
-// PrintResults displays benchmark results
 func PrintResults(results *BenchmarkResults) {
 	fmt.Println("\n" + strings.Repeat("=", 60))
 	fmt.Println("BENCHMARK RESULTS")
@@ -458,11 +414,9 @@ func PrintResults(results *BenchmarkResults) {
 }
 
 func getShardID(clientID string, numShards int) int {
-	// Use resharded mapping if available, otherwise falls back to range-based
 	return reshard.GetShardForClient(clientID, numShards)
 }
 
-// GetShardLeaders returns a copy of the current shard leaders map
 func GetShardLeaders() map[int]string {
 	shardLeadersMu.RLock()
 	defer shardLeadersMu.RUnlock()

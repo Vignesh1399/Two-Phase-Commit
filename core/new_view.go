@@ -25,7 +25,6 @@ func (s *PaxosServer) ProposeNewView() {
 	for seq := int64(1); seq <= s.HighAcceptedSequenceNumber; seq++ {
 		foundAny := false
 
-		// Check for all phases in order of importance/lifecycle
 		phases := []pb.TwoPCPhase{pb.TwoPCPhase_INTRA_SHARD, pb.TwoPCPhase_PREPARE, pb.TwoPCPhase_COMMIT, pb.TwoPCPhase_ABORT}
 
 		for _, phase := range phases {
@@ -100,7 +99,6 @@ func (s *PaxosServer) ProposeNewView() {
 		NodeId:       s.NodeId,
 	}
 
-	// Append to local logs (since we don't send NewView to self)
 	requestStr := fmt.Sprintf("%+v", newViewReq)
 	s.NewViewLog = append(s.NewViewLog, requestStr)
 
@@ -130,10 +128,8 @@ func (s *PaxosServer) NewView(ctx context.Context, request *pb.NewViewRequest) (
 		return &emptypb.Empty{}, fmt.Errorf("node %s is dead, cannot process commit", s.NodeId)
 	}
 
-	// add to log
 	requestStr := fmt.Sprintf("%+v", request)
 
-	// add to New View log
 	s.NewViewLog = append(s.NewViewLog, requestStr)
 
 	log.Printf("[Node: %s] Received NewView from leader with ballot %v", s.NodeId, request.GetBallotNumber())
@@ -157,7 +153,6 @@ func (s *PaxosServer) NewView(ctx context.Context, request *pb.NewViewRequest) (
 			s.HighAcceptedSequenceNumber = acceptEntry.GetAcceptSeq()
 		}
 
-		// Construct Accepted message
 		accepted := &pb.Accepted{
 			BallotNumber:   acceptEntry.GetAcceptNum(),
 			SequenceNumber: acceptEntry.GetAcceptSeq(),

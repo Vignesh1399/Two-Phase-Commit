@@ -99,7 +99,6 @@ func (s *PaxosServer) Commit(ctx context.Context, request *pb.CommitRequest) (*e
 		}
 
 		if entryToExecute != nil {
-			// Ensure PREPARE is executed before COMMIT/ABORT
 			if s.RequestState[keyPrepare] != Executed {
 				log.Printf("[Node: %s] Waiting for PREPARE before executing %s for seq %d", s.NodeId, entryToExecute.Phase, nextSeq)
 				break
@@ -165,7 +164,6 @@ func (s *PaxosServer) executeTransaction(ctx context.Context, seq int64, entry *
 }
 
 func (s *PaxosServer) executeIntraShard(ctx context.Context, seq int64, msg *pb.ClientRequest, idempotencyKey string) (string, bool, error) {
-	// Check idempotency
 	s.IdempotencyMu.RLock()
 	_, exists := s.IdempotencyTable[idempotencyKey]
 	s.IdempotencyMu.RUnlock()
@@ -219,7 +217,6 @@ func (s *PaxosServer) executePrepare(ctx context.Context, seq int64, msg *pb.Cli
 	toClient := tx.GetToClientId()
 	amount := tx.GetAmount()
 
-	// Identify which client is on this shard
 	myShard := s.GetNodeShardID(int(s.Port))
 	fromShard := s.GetShardID(fromClient)
 	toShard := s.GetShardID(toClient)
@@ -234,7 +231,6 @@ func (s *PaxosServer) executePrepare(ctx context.Context, seq int64, msg *pb.Cli
 		targetClient = toClient
 		isSender = false
 	} else {
-		// Not involved in this transaction
 		return "Ignored", true, nil
 	}
 
@@ -414,6 +410,17 @@ func (s *PaxosServer) executeAbort(ctx context.Context, seq int64, msg *pb.Clien
 		return "Ignored", true, nil
 	}
 
+	idempotencyKey := fmt.Sprintf("tx_id:%s_%d", msg.GetClientId(), msg.GetTimestamp())
+
+	s.IdempotencyMu.RLock()
+	status, exists := s.IdempotencyTable[idempotencyKey]
+	s.IdempotencyMu.RUnlock()
+
+	if exists && status == "aborted" {
+		log.Printf("[Node: %s] Abort already executed for seq %d (idempotency key exists), skipping.", s.NodeId, seq)
+		return "Aborted", true, nil
+	}
+
 	if !s.IsLocked(targetClient) {
 		log.Printf("[Node: %s] Abort already executed for seq %d (lock not held), skipping.", s.NodeId, seq)
 		return "Aborted", true, nil
@@ -421,6 +428,10 @@ func (s *PaxosServer) executeAbort(ctx context.Context, seq int64, msg *pb.Clien
 
 	s.UndoFromWAL(ctx, seq, targetClient)
 	s.ReleaseLock(targetClient)
+
+	s.IdempotencyMu.Lock()
+	s.IdempotencyTable[idempotencyKey] = "aborted"
+	s.IdempotencyMu.Unlock()
 
 	return "Aborted", true, nil
 }

@@ -104,7 +104,7 @@ func LoadMapping() (*ShardMapping, error) {
 }
 
 // GetShardForClient returns the shard ID for a given client
-// Returns shard ID (1-indexed) for compatibility with existing code.
+// Returns shard ID (1-indexed)
 // Default: custom mapping, fallback to range-based partitioning.
 func GetShardForClient(clientID string, numShards int) int {
 	mapping, err := LoadMapping()

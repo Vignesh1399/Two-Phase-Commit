@@ -14,7 +14,6 @@ func CheckDBStateConsistency(logsDir string, nodesPerCluster int, numShards int)
 		logsDir = "logs"
 	}
 
-	// Find all db_state files
 	files, err := filepath.Glob(filepath.Join(logsDir, "db_state_*.txt"))
 	if err != nil {
 		return fmt.Errorf("error finding db_state files: %v", err)
@@ -25,10 +24,8 @@ func CheckDBStateConsistency(logsDir string, nodesPerCluster int, numShards int)
 		return nil
 	}
 
-	// Group files by shard
 	shardFiles := make(map[int][]string)
 	for _, file := range files {
-		// Extract port number from filename
 		filename := filepath.Base(file)
 		portStr := strings.TrimPrefix(strings.TrimSuffix(filename, ".txt"), "db_state_")
 		port, err := strconv.Atoi(portStr)
@@ -54,7 +51,6 @@ func CheckDBStateConsistency(logsDir string, nodesPerCluster int, numShards int)
 		shardFiles[shard] = append(shardFiles[shard], file)
 	}
 
-	// Compare files within each shard
 	allConsistent := true
 	for shard := 1; shard <= numShards; shard++ {
 		files := shardFiles[shard]
@@ -66,7 +62,6 @@ func CheckDBStateConsistency(logsDir string, nodesPerCluster int, numShards int)
 		fmt.Printf("\nChecking Shard %d \n", shard)
 		fmt.Printf("Files: %v\n", files)
 
-		// Read all files
 		fileContents := make(map[string][]string)
 		for _, file := range files {
 			content, err := readFileLines(file)
@@ -82,7 +77,6 @@ func CheckDBStateConsistency(logsDir string, nodesPerCluster int, numShards int)
 			continue
 		}
 
-		// Compare all files at once to find lines that differ across all nodes
 		differences := compareAllFiles(fileContents)
 		if len(differences) > 0 {
 			allConsistent = false
@@ -112,7 +106,6 @@ func readFileLines(filepath string) ([]string, error) {
 	}
 
 	lines := strings.Split(string(data), "\n")
-	// Remove empty line at the end if present
 	if len(lines) > 0 && lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}
@@ -124,7 +117,6 @@ func readFileLines(filepath string) ([]string, error) {
 func compareAllFiles(fileContents map[string][]string) []string {
 	var differences []string
 
-	// Find maximum line count
 	maxLen := 0
 	for _, lines := range fileContents {
 		if len(lines) > maxLen {
@@ -132,9 +124,7 @@ func compareAllFiles(fileContents map[string][]string) []string {
 		}
 	}
 
-	// Compare each line position across all files
 	for lineNum := 0; lineNum < maxLen; lineNum++ {
-		// Group files by their line value
 		valueToFiles := make(map[string][]string)
 		allSame := true
 		var firstValue string
@@ -156,12 +146,9 @@ func compareAllFiles(fileContents map[string][]string) []string {
 			valueToFiles[lineValue] = append(valueToFiles[lineValue], filepath.Base(file))
 		}
 
-		// If not all values are the same, record the difference
 		if !allSame {
 			var diffLines []string
 			diffLines = append(diffLines, fmt.Sprintf("  Line %d:", lineNum+1))
-
-			// Print each unique value with all files that have it
 			for value, files := range valueToFiles {
 				sort.Strings(files)
 				diffLines = append(diffLines, fmt.Sprintf("    %s: %s", strings.Join(files, ", "), value))

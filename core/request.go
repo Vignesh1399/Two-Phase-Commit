@@ -24,7 +24,7 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 		s.Mu.RUnlock()
 
 		balanceStr, err := s.RedisClient.Get(ctx, fromClient).Result()
-		var currentBalance int64 = 10 // Default
+		var currentBalance int64 = 10
 		if err == nil {
 			currentBalance, _ = strconv.ParseInt(balanceStr, 10, 64)
 		}
@@ -133,7 +133,6 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 		}
 		s.BroadcastAccept(context.Background(), acceptReq)
 
-		// Wait for consensus and reply
 		go s.waitForConsensusAndReply(currentSequence, currentBallot, request, execCh)
 
 		return &emptypb.Empty{}, nil
@@ -178,7 +177,7 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 			}
 
 			balanceStr, err := s.RedisClient.Get(ctx, fromClient).Result()
-			var currentBalance int64 = 10 // Default
+			var currentBalance int64 = 10
 			if err == nil {
 				currentBalance, _ = strconv.ParseInt(balanceStr, 10, 64)
 			}

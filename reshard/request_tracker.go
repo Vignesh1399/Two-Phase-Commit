@@ -287,7 +287,7 @@ func ClearHistory() error {
 	return initErr
 }
 
-// FlushLogs forces an immediate flush of pending log entries (useful for testing)
+// FlushLogs forces an immediate flush of pending log entries
 func FlushLogs() {
 	fileMu.Lock()
 	defer fileMu.Unlock()

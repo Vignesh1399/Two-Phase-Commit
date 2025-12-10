@@ -13,6 +13,7 @@ import (
 	"paxos/proto"
 	"paxos/reshard"
 	"paxos/utils"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -40,7 +41,7 @@ type Command struct {
 
 	TxInfo TransactionInfo
 
-	NodeID string // "n1", "n2"
+	NodeID string
 }
 
 type TransactionInfo struct {
@@ -82,7 +83,6 @@ func initShardLeaders() {
 }
 
 func getShardID(clientID string) int {
-	// Use resharded mapping if available, otherwise falls back to range-based
 	return reshard.GetShardForClient(clientID, numShards)
 }
 
@@ -127,7 +127,7 @@ func updateShardLeaderFromReply(reply *proto.ClientReply) {
 	defer shardLeadersMu.Unlock()
 
 	if shardLeaders[shardID] != leaderAddr {
-		log.Printf("Updating Leader for Shard %d: %s -> %s", shardID, shardLeaders[shardID], leaderAddr)
+		// log.Printf("Updating Leader for Shard %d: %s -> %s", shardID, shardLeaders[shardID], leaderAddr)
 		shardLeaders[shardID] = leaderAddr
 	}
 }
@@ -230,25 +230,20 @@ func readCSV(file *os.File) ([][]string, error) {
 func parseCommand(cmdString string) (Command, error) {
 	cmdString = strings.TrimSpace(cmdString)
 
-	// Check for Fail: F(ni)
 	if strings.HasPrefix(cmdString, "F(") && strings.HasSuffix(cmdString, ")") {
 		node := strings.TrimSuffix(strings.TrimPrefix(cmdString, "F("), ")")
 		return Command{Type: CmdFailNode, NodeID: strings.TrimSpace(node)}, nil
 	}
 
-	// Check for Recover: R(ni)
 	if strings.HasPrefix(cmdString, "R(") && strings.HasSuffix(cmdString, ")") {
 		node := strings.TrimSuffix(strings.TrimPrefix(cmdString, "R("), ")")
 		return Command{Type: CmdRecoverNode, NodeID: strings.TrimSpace(node)}, nil
 	}
 
-	// Transaction parsing
-	// Remove parentheses
 	inner := strings.Trim(cmdString, "()")
 	parts := strings.Split(inner, ",")
 
 	if len(parts) == 1 {
-		// Read with default (linearizable): (Sender)
 		return Command{
 			Type: CmdTransaction,
 			TxInfo: TransactionInfo{
@@ -258,13 +253,12 @@ func parseCommand(cmdString string) (Command, error) {
 			},
 		}, nil
 	} else if len(parts) == 2 {
-		// Read with consistency level: (Sender, L) or (Sender, E)
 		consistency := strings.ToUpper(strings.TrimSpace(parts[1]))
 		var level proto.ConsistencyLevel
 		if consistency == "E" {
 			level = proto.ConsistencyLevel_EVENTUAL
 		} else {
-			level = proto.ConsistencyLevel_LINEARIZABLE // Default to L
+			level = proto.ConsistencyLevel_LINEARIZABLE
 		}
 		return Command{
 			Type: CmdTransaction,
@@ -275,7 +269,6 @@ func parseCommand(cmdString string) (Command, error) {
 			},
 		}, nil
 	} else if len(parts) == 3 {
-		// Transfer with default (linearizable): (Sender, Receiver, Amount)
 		amt, err := strconv.Atoi(strings.TrimSpace(parts[2]))
 		if err != nil {
 			return Command{}, fmt.Errorf("invalid amount: %v", err)
@@ -291,7 +284,6 @@ func parseCommand(cmdString string) (Command, error) {
 			},
 		}, nil
 	} else if len(parts) == 4 {
-		// Transfer with consistency level: (Sender, Receiver, Amount, L/E)
 		amt, err := strconv.Atoi(strings.TrimSpace(parts[2]))
 		if err != nil {
 			return Command{}, fmt.Errorf("invalid amount: %v", err)
@@ -357,9 +349,7 @@ func preProcess(records [][]string) ([]TransactionSet, error) {
 			nodesString = strings.TrimSpace(record[2])
 		}
 
-		// If we have a new set number, start a new set
 		if setIdstring != "" && setIdstring != currentSet {
-			// Save live nodes from previous set if any
 			if currentSet != "0" && len(currentLiveNodes) > 0 {
 				lastIdx := len(transactionSets) - 1
 				if lastIdx >= 0 {
@@ -376,12 +366,10 @@ func preProcess(records [][]string) ([]TransactionSet, error) {
 			currentLiveNodes = []string{}
 		}
 
-		// Parse live nodes if provided
 		if nodesString != "" {
 			currentLiveNodes = parseLiveNodes(nodesString)
 		}
 
-		// Parse command
 		if cmdString != "" {
 			cmd, err := parseCommand(cmdString)
 			if err != nil {
@@ -396,7 +384,6 @@ func preProcess(records [][]string) ([]TransactionSet, error) {
 		}
 	}
 
-	// Set live nodes for the last set
 	if len(transactionSets) > 0 && len(currentLiveNodes) > 0 {
 		transactionSets[len(transactionSets)-1].liveNodes = currentLiveNodes
 	}
@@ -428,7 +415,6 @@ func (c *Client) SubmitTransaction(ctx context.Context, paxosClient proto.PaxosC
 		return nil, fmt.Errorf("Client %s, failed to submit transaction: %w", c.id, err)
 	}
 
-	// Log transaction for resharding analysis
 	opTypeStr := "READ"
 	if tx.opType == proto.OpType_TRANSFER {
 		opTypeStr = "TRANSFER"
@@ -444,7 +430,6 @@ func (c *Client) SubmitTransaction(ctx context.Context, paxosClient proto.PaxosC
 }
 
 func fireTransactionsInParallel(transactionSet TransactionSet, clients map[string]*Client) {
-	// Extract transactions from commands
 	var transactions []TransactionInfo
 	for _, cmd := range transactionSet.commands {
 		if cmd.Type == CmdTransaction {
@@ -517,13 +502,11 @@ func sendTransactionToNode(client *Client, tx TransactionInfo, timestamp int64, 
 func collectAllBalances(numShards int) (map[string]int64, error) {
 	allBalances := make(map[string]int64)
 
-	// Contact leader of each shard
 	for shard := 1; shard <= numShards; shard++ {
 		shardLeadersMu.RLock()
 		leaderAddr := shardLeaders[shard]
 		shardLeadersMu.RUnlock()
 
-		// Fallback to first node if no leader is tracked
 		if leaderAddr == "" {
 			basePort := 50000 + (shard * 100)
 			leaderAddr = fmt.Sprintf("localhost:%d", basePort+1)
@@ -542,7 +525,6 @@ func collectAllBalances(numShards int) (map[string]int64, error) {
 			return nil, fmt.Errorf("failed to get balances from shard %d leader: %v", shard, err)
 		}
 
-		// Merge balances from this shard
 		for _, entry := range response.Balances {
 			allBalances[entry.ClientId] = entry.Balance
 		}
@@ -555,7 +537,6 @@ func collectAllBalances(numShards int) (map[string]int64, error) {
 
 // restoreBalancesToNewShards distributes client balances to their new shard assignments
 func restoreBalancesToNewShards(balances map[string]int64, partition *reshard.Partition, numShards, nodesPerCluster int) error {
-	// Group balances by new shard assignment
 	shardBalances := make(map[int][]*proto.ClientBalanceEntry)
 
 	for clientID, balance := range balances {
@@ -569,7 +550,6 @@ func restoreBalancesToNewShards(balances map[string]int64, partition *reshard.Pa
 		})
 	}
 
-	// Send balances to each shard (to all nodes in each cluster for replication)
 	for shard := 0; shard < numShards; shard++ {
 		entries := shardBalances[shard]
 		if len(entries) == 0 {
@@ -578,7 +558,6 @@ func restoreBalancesToNewShards(balances map[string]int64, partition *reshard.Pa
 
 		basePort := 50000 + ((shard + 1) * 100)
 
-		// Send to all nodes in this cluster for consistency
 		for nodeOffset := 1; nodeOffset <= nodesPerCluster; nodeOffset++ {
 			nodePort := basePort + nodeOffset
 			nodeAddr := fmt.Sprintf("localhost:%d", nodePort)
@@ -667,14 +646,12 @@ func configureLiveNodes(liveNodes []string) {
 		liveNodeMap[nodeName] = true
 	}
 
-	// Get all possible nodes (n1 through n(3*nodesPerCluster))
 	totalNodes := 3 * nodesPerCluster
 	var allNodes []string
 	for i := 1; i <= totalNodes; i++ {
 		allNodes = append(allNodes, fmt.Sprintf("n%d", i))
 	}
 
-	// Configure each node
 	for _, nodeName := range allNodes {
 		nodeAddr := getNodeAddress(nodeName)
 		if nodeAddr == "" {
@@ -683,7 +660,6 @@ func configureLiveNodes(liveNodes []string) {
 
 		conn, err := utils.Connect(nodeAddr)
 		if err != nil {
-			// Node might be down, skip
 			continue
 		}
 
@@ -691,7 +667,6 @@ func configureLiveNodes(liveNodes []string) {
 		ctx := context.Background()
 
 		if liveNodeMap[nodeName] {
-			// Node should be alive
 			_, err = paxosClient.KillRessurrect(ctx, &proto.KillRessurrectRequest{
 				Alive: true,
 			})
@@ -699,7 +674,6 @@ func configureLiveNodes(liveNodes []string) {
 				// log.Printf("Configured node %s (%s) as alive", nodeName, nodeAddr)
 			}
 		} else {
-			// Node should be dead
 			_, err = paxosClient.KillRessurrect(ctx, &proto.KillRessurrectRequest{
 				Alive: false,
 			})
@@ -711,7 +685,7 @@ func configureLiveNodes(liveNodes []string) {
 	}
 }
 
-func examineNodes(nodes []string, stopChan chan<- struct{}) {
+func examineNodes(nodes []string, clientIds []string, stopChan chan<- struct{}) {
 	reader := bufio.NewReader(os.Stdin)
 	for {
 		fmt.Println("\n-- Enter a command --")
@@ -729,11 +703,10 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 		input = strings.TrimSpace(input)
 		switch input {
 		case "1":
-			utils.CallPrintDB(nodes)
+			utils.CallPrintDB(nodes, clientIds)
 		case "2":
 			utils.CallPrintView(nodes)
 		case "3":
-			// Signal to stop transaction processing
 			close(stopChan)
 			time.Sleep(2 * time.Second)
 			closeAllConnections()
@@ -752,12 +725,10 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 			}
 			nodeName := fmt.Sprintf("n%d", nodeNum)
 			nodeAddr := getNodeAddress(nodeName)
-			conn, err := utils.Connect(nodeAddr)
+			paxosClient, err := getPaxosClientForNode(nodeAddr)
 			if err != nil {
 				continue
 			}
-			defer conn.Close()
-			paxosClient := proto.NewPaxosClient(conn)
 			ctx := context.Background()
 			_, err = paxosClient.KillRessurrect(ctx, &proto.KillRessurrectRequest{
 				Alive: false,
@@ -778,13 +749,11 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 			}
 			nodeName := fmt.Sprintf("n%d", nodeNum)
 			nodeAddr := getNodeAddress(nodeName)
-			conn, err := utils.Connect(nodeAddr)
+			paxosClient, err := getPaxosClientForNode(nodeAddr)
 			if err != nil {
 				//log.Println("Could not connect to node", i, "error", err)
 				continue
 			}
-			defer conn.Close()
-			paxosClient := proto.NewPaxosClient(conn)
 			ctx := context.Background()
 			_, err = paxosClient.KillRessurrect(ctx, &proto.KillRessurrectRequest{
 				Alive: true,
@@ -847,7 +816,6 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 
 			fmt.Println("\n--- Performance Benchmark Configuration ---")
 
-			// Ask if user wants to generate new workload
 			fmt.Print("Generate new workload? (y/n, default: n): ")
 			generateInput, _ := reader.ReadString('\n')
 			generateInput = strings.TrimSpace(strings.ToLower(generateInput))
@@ -855,10 +823,8 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 			csvPath := "data/load.csv"
 
 			if generateInput == "y" || generateInput == "yes" {
-				// Workload generation parameters
 				fmt.Println("\n--- Workload Generation Parameters ---")
 
-				// Total transactions
 				fmt.Print("Total transactions to generate (default: 1000): ")
 				totalTxInput, _ := reader.ReadString('\n')
 				totalTxInput = strings.TrimSpace(totalTxInput)
@@ -869,7 +835,6 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 					}
 				}
 
-				// Read-only percentage
 				fmt.Print("Read-only transaction percentage (0-100, default: 50): ")
 				readOnlyInput, _ := reader.ReadString('\n')
 				readOnlyInput = strings.TrimSpace(readOnlyInput)
@@ -880,7 +845,6 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 					}
 				}
 
-				// Cross-shard percentage
 				fmt.Print("Cross-shard transaction percentage (0-100, default: 30): ")
 				crossShardInput, _ := reader.ReadString('\n')
 				crossShardInput = strings.TrimSpace(crossShardInput)
@@ -891,7 +855,6 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 					}
 				}
 
-				// Number of clients
 				fmt.Print("Number of client IDs to use (default: 100): ")
 				numClientsInput, _ := reader.ReadString('\n')
 				numClientsInput = strings.TrimSpace(numClientsInput)
@@ -902,7 +865,6 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 					}
 				}
 
-				// Hotspot size
 				defaultHotspotSize := numClients / 5 // 20% of clients
 				if defaultHotspotSize < 1 {
 					defaultHotspotSize = 1
@@ -917,7 +879,6 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 					}
 				}
 
-				// Hotspot percentage (skewness)
 				fmt.Print("Hotspot percentage (0.0=uniform, 1.0=all hot, default: 0.5): ")
 				hotspotPercentInput, _ := reader.ReadString('\n')
 				hotspotPercentInput = strings.TrimSpace(hotspotPercentInput)
@@ -928,7 +889,6 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 					}
 				}
 
-				// Output file
 				fmt.Print("Output CSV file path (default: data/load.csv): ")
 				outputInput, _ := reader.ReadString('\n')
 				outputInput = strings.TrimSpace(outputInput)
@@ -936,7 +896,6 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 					csvPath = outputInput
 				}
 
-				// Generate workload
 				fmt.Println("\nGenerating workload...")
 				config := benchmark.WorkloadConfig{
 					TotalTransactions: totalTransactions,
@@ -961,7 +920,6 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 				fmt.Printf("  - Hotspot size: %d clients\n", hotspotSize)
 				fmt.Printf("  - Hotspot percentage: %.2f\n", hotspotPercent)
 			} else {
-				// Use existing workload
 				fmt.Print("Enter CSV file path (default: data/load.csv): ")
 				csvInput, _ := reader.ReadString('\n')
 				csvInput = strings.TrimSpace(csvInput)
@@ -970,7 +928,6 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 				}
 			}
 
-			// Test duration
 			fmt.Print("\nEnter test duration in seconds (default: 30): ")
 			durationInput, _ := reader.ReadString('\n')
 			durationInput = strings.TrimSpace(durationInput)
@@ -984,14 +941,12 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 			testDuration := time.Duration(testDurationSecs) * time.Second
 			fmt.Printf("\nStarting performance benchmark for %v...\n", testDuration)
 
-			// Pre-load shard mapping into cache
 			if _, err := reshard.LoadMapping(); err != nil {
 				log.Printf("Warning: Failed to pre-load shard mapping: %v", err)
 			} else {
 				log.Println("Shard mapping pre-loaded into cache")
 			}
 
-			// Run benchmark
 			results, err := benchmark.RunBenchmark(
 				csvPath,
 				nodes,
@@ -1015,7 +970,7 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 			shardLeadersMu.Lock()
 			for shard, leader := range benchmarkLeaders {
 				if shardLeaders[shard] != leader {
-					log.Printf("Syncing shard %d leader from benchmark: %s -> %s", shard, shardLeaders[shard], leader)
+					// log.Printf("Syncing shard %d leader from benchmark: %s -> %s", shard, shardLeaders[shard], leader)
 					shardLeaders[shard] = leader
 				}
 			}
@@ -1061,7 +1016,6 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 
 			reshard.PrintPartitionStats(newPartition, "Proposed Partitioning (METIS-Based)")
 
-			// Calculate improvement
 			if currentPartition.TotalTxns > 0 && newPartition.TotalTxns > 0 {
 				currentCrossPercent := float64(currentPartition.CrossShardTxns) * 100.0 / float64(currentPartition.TotalTxns)
 				newCrossPercent := float64(newPartition.CrossShardTxns) * 100.0 / float64(newPartition.TotalTxns)
@@ -1069,13 +1023,11 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 				fmt.Printf("\nImprovement: %.2f%% reduction in cross-shard transactions\n", improvement)
 			}
 
-			// Ask for confirmation
 			fmt.Print("\n Apply this resharding? (y/n): ")
 			confirmInput, _ := reader.ReadString('\n')
 			confirmInput = strings.TrimSpace(strings.ToLower(confirmInput))
 
 			if confirmInput == "y" || confirmInput == "yes" {
-				// Collect current balances from all shard leaders
 				fmt.Println("\n--- Data Migration Process ---")
 				fmt.Println("Step 1: Collecting current balances from shard leaders..")
 
@@ -1087,7 +1039,8 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 				}
 				fmt.Printf("Collected balances for %d clients\n", len(allBalances))
 
-				// Save the new mapping
+				oldShardMap := currentPartition.ClientToShard
+
 				fmt.Println("\nStep 2: Saving new shard mapping...")
 				if err := reshard.SaveMapping(newPartition, numShards); err != nil {
 					fmt.Printf("Failed to save mapping: %v\n", err)
@@ -1095,12 +1048,45 @@ func examineNodes(nodes []string, stopChan chan<- struct{}) {
 				}
 				fmt.Println("Resharding mapping saved successfully!")
 
-				// Restore balances to new shard assignments
-				fmt.Println("\nStep 4: Restoring balances to new shard assignments...")
+				fmt.Println("\nStep 3: Restoring balances to new shard assignments...")
 				if err := restoreBalancesToNewShards(allBalances, newPartition, numShards, nodesPerCluster); err != nil {
 					fmt.Printf("Warning: Failed to restore some balances: %v\n", err)
 				} else {
-					fmt.Printf("✓ Restored balances for %d clients\n", len(allBalances))
+					fmt.Printf("Restored balances for %d clients\n", len(allBalances))
+				}
+
+				fmt.Println("\n=== PrintReshard - Data Migration Records ===")
+				var triplets []string
+				migrationCount := 0
+
+				for clientID, newShard := range newPartition.ClientToShard {
+					oldShard := oldShardMap[clientID]
+
+					if oldShard != newShard {
+						triplet := fmt.Sprintf("(%s, c%d, c%d)", clientID, oldShard+1, newShard+1)
+						triplets = append(triplets, triplet)
+						migrationCount++
+					}
+				}
+
+				if migrationCount == 0 {
+					fmt.Println("No data records were moved between clusters.")
+				} else {
+					fmt.Printf("\nTotal records migrated: %d\n", migrationCount)
+				}
+				fmt.Println("----------------------------------------------")
+
+				if len(triplets) > 0 {
+					filename := "logs/reshard_migration.txt"
+					fileContent := fmt.Sprintf("# Reshard Migration Report\n# Format: (clientId, sourceCluster, destCluster)\n# Total migrations: %d\n\n", migrationCount)
+					for _, triplet := range triplets {
+						fileContent += triplet + "\n"
+					}
+					if err := os.WriteFile(filename, []byte(fileContent), 0644); err != nil {
+						fmt.Printf("Warning: Failed to write migration file: %v\n", err)
+					} else {
+						fmt.Printf("Migration triplets saved to: %s\n", filename)
+					}
 				}
 
 				fmt.Println("\nResharding completed successfully!")
@@ -1125,7 +1111,6 @@ func executeCommands(transactionSet TransactionSet, clients map[string]*Client, 
 	var batchTransactions []Command
 
 	for _, cmd := range transactionSet.commands {
-		// Check if stop signal received
 		select {
 		case <-stopChan:
 			log.Printf("Stopping transaction processing for set %s", transactionSet.id)
@@ -1135,7 +1120,7 @@ func executeCommands(transactionSet TransactionSet, clients map[string]*Client, 
 
 		switch cmd.Type {
 		case CmdFailNode:
-			// Execute any pending transactions before failing node
+
 			if len(batchTransactions) > 0 {
 				fireTransactionsInParallel(TransactionSet{
 					id:       transactionSet.id,
@@ -1144,11 +1129,9 @@ func executeCommands(transactionSet TransactionSet, clients map[string]*Client, 
 				batchTransactions = []Command{}
 			}
 			executeFailNode(cmd.NodeID)
-			// Small delay to allow node to process the kill
 			time.Sleep(100 * time.Millisecond)
 
 		case CmdRecoverNode:
-			// Execute any pending transactions before recovering node
 			if len(batchTransactions) > 0 {
 				fireTransactionsInParallel(TransactionSet{
 					id:       transactionSet.id,
@@ -1157,7 +1140,6 @@ func executeCommands(transactionSet TransactionSet, clients map[string]*Client, 
 				batchTransactions = []Command{}
 			}
 			executeRecoverNode(cmd.NodeID)
-			// Small delay to allow node to process the recovery
 			time.Sleep(100 * time.Millisecond)
 
 		case CmdTransaction:
@@ -1165,9 +1147,7 @@ func executeCommands(transactionSet TransactionSet, clients map[string]*Client, 
 		}
 	}
 
-	// Execute any remaining transactions
 	if len(batchTransactions) > 0 {
-		// Check one more time before final batch
 		select {
 		case <-stopChan:
 			log.Printf("Stopping transaction processing for set %s", transactionSet.id)
@@ -1189,7 +1169,6 @@ func main() {
 	numShardsFlag := flag.Int("shards", 3, "Number of shards")
 	flag.Parse()
 
-	// Set global variables
 	nodesPerCluster = *nodesPerClusterFlag
 	numShards = *numShardsFlag
 	if nodesPerCluster < 1 {
@@ -1274,16 +1253,32 @@ func main() {
 		scanner.Scan()
 		input := scanner.Text()
 		if strings.ToLower(input) == "y" {
-			// Configure live nodes first
 			if len(transactionSet.liveNodes) > 0 {
 				configureLiveNodes(transactionSet.liveNodes)
 			}
+
+			clientIdSet := make(map[string]bool)
+			for _, cmd := range transactionSet.commands {
+				if cmd.Type == CmdTransaction {
+					if cmd.TxInfo.fromId != "" {
+						clientIdSet[cmd.TxInfo.fromId] = true
+					}
+					if cmd.TxInfo.toId != "" {
+						clientIdSet[cmd.TxInfo.toId] = true
+					}
+				}
+			}
+			clientIds := make([]string, 0, len(clientIdSet))
+			for clientId := range clientIdSet {
+				clientIds = append(clientIds, clientId)
+			}
+			sort.Strings(clientIds)
 
 			stopChan := make(chan struct{})
 
 			go executeCommands(transactionSet, clients, stopChan)
 
-			examineNodes(nodes, stopChan)
+			examineNodes(nodes, clientIds, stopChan)
 
 		} else if strings.ToLower(input) == "s" {
 			log.Printf("Skipping Set %s\n", transactionSet.id)

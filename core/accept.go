@@ -86,7 +86,6 @@ func (s *PaxosServer) AcceptReply(ctx context.Context, accepted *pb.Accepted) (*
 		log.Printf("[Node: %s] Quorum reached for seq %d phase %v. Committing.", s.NodeId, seq, phase)
 		s.RequestState[key] = Committed
 
-		// Broadcast Commit
 		commitReq := &pb.CommitRequest{
 			BallotNumber:   s.CurrentBallot,
 			SequenceNumber: seq,
@@ -116,7 +115,6 @@ func (s *PaxosServer) AcceptReply(ctx context.Context, accepted *pb.Accepted) (*
 					}
 				}
 
-				// Send early reply to client
 				go func() {
 					client, ok := s.getReplyClient(replyAddr)
 					if !ok {
