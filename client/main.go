@@ -255,9 +255,12 @@ func parseCommand(cmdString string) (Command, error) {
 	} else if len(parts) == 2 {
 		consistency := strings.ToUpper(strings.TrimSpace(parts[1]))
 		var level proto.ConsistencyLevel
-		if consistency == "E" {
+		switch consistency {
+		case "E":
 			level = proto.ConsistencyLevel_EVENTUAL
-		} else {
+		case "A":
+			level = proto.ConsistencyLevel_ALL
+		default:
 			level = proto.ConsistencyLevel_LINEARIZABLE
 		}
 		return Command{
@@ -290,9 +293,12 @@ func parseCommand(cmdString string) (Command, error) {
 		}
 		consistency := strings.ToUpper(strings.TrimSpace(parts[3]))
 		var level proto.ConsistencyLevel
-		if consistency == "E" {
+		switch consistency {
+		case "E":
 			level = proto.ConsistencyLevel_EVENTUAL
-		} else {
+		case "A":
+			level = proto.ConsistencyLevel_ALL
+		default:
 			level = proto.ConsistencyLevel_LINEARIZABLE
 		}
 		return Command{

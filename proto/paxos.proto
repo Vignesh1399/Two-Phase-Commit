@@ -16,6 +16,7 @@ enum OpType {
 enum ConsistencyLevel {
   LINEARIZABLE = 0;
   EVENTUAL = 1;
+  ALL = 2;
 }
 
 enum TwoPCPhase {

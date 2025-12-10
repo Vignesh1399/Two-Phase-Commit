@@ -73,6 +73,7 @@ type ConsistencyLevel int32
 const (
 	ConsistencyLevel_LINEARIZABLE ConsistencyLevel = 0
 	ConsistencyLevel_EVENTUAL     ConsistencyLevel = 1
+	ConsistencyLevel_ALL          ConsistencyLevel = 2
 )
 
 // Enum value maps for ConsistencyLevel.
@@ -80,10 +81,12 @@ var (
 	ConsistencyLevel_name = map[int32]string{
 		0: "LINEARIZABLE",
 		1: "EVENTUAL",
+		2: "ALL",
 	}
 	ConsistencyLevel_value = map[string]int32{
 		"LINEARIZABLE": 0,
 		"EVENTUAL":     1,
+		"ALL":          2,
 	}
 )
 
@@ -2178,10 +2181,11 @@ const file_proto_paxos_proto_rawDesc = "" +
 	"\asuccess\x18\x01 \x01(\bR\asuccess* \n" +
 	"\x06OpType\x12\f\n" +
 	"\bTRANSFER\x10\x00\x12\b\n" +
-	"\x04READ\x10\x01*2\n" +
+	"\x04READ\x10\x01*;\n" +
 	"\x10ConsistencyLevel\x12\x10\n" +
 	"\fLINEARIZABLE\x10\x00\x12\f\n" +
-	"\bEVENTUAL\x10\x01*A\n" +
+	"\bEVENTUAL\x10\x01\x12\a\n" +
+	"\x03ALL\x10\x02*A\n" +
 	"\n" +
 	"TwoPCPhase\x12\x0f\n" +
 	"\vINTRA_SHARD\x10\x00\x12\v\n" +

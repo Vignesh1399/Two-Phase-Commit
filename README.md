@@ -15,7 +15,8 @@ go run ./client --csv=data/testcases.csv
 5. https://github.com/redis/go-redis
 6. https://www.alexedwards.net/blog/an-introduction-to-packages-imports-and-modules
 7. https://learn.microsoft.com/en-us/azure/cosmos-db/consistency-levels#consistency-levels-and-throughput
-8. **[LLM Usage]** Used Google Gemini for:
+8. https://docs.datastax.com/en/cassandra-oss/3.0/cassandra/dml/dmlConfigConsistency.html
+9. **[LLM Usage]** Used Google Gemini for:
     - Go syntax reference, generating snippets for utility functions like marshal & unmarshal data, redis helper functions. These snippets were used to understand the capabilities of the API's in a sample scratch file.
     - Creating the regex used to parse the input file with set, nodes & transactions.
     - Brainstorming about various possible scenarios in the prepare, accept & commit phases along with 2PC properties.

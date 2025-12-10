@@ -15,6 +15,91 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 	tx := request.GetTransaction()
 	fromClient := tx.GetFromClientId()
 
+	if tx.GetOp() == pb.OpType_READ && tx.GetConsistencyLevel() == pb.ConsistencyLevel_ALL {
+		s.Mu.RLock()
+		if IsDead(s.State) {
+			s.Mu.RUnlock()
+			return &emptypb.Empty{}, fmt.Errorf("node %s is dead", s.NodeId)
+		}
+		peers := s.Peers
+		s.Mu.RUnlock()
+
+		type peerResult struct {
+			nodeId  string
+			balance int64
+			err     error
+		}
+		resultChan := make(chan peerResult, len(peers))
+
+		for _, peer := range peers {
+			go func(peerAddr string) {
+				s.Mu.RLock()
+				client, ok := s.Connections[peerAddr]
+				s.Mu.RUnlock()
+
+				if !ok {
+					resultChan <- peerResult{nodeId: peerAddr, err: fmt.Errorf("no connection to %s", peerAddr)}
+					return
+				}
+
+				queryCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+				defer cancel()
+
+				resp, err := client.PrintBalance(queryCtx, &pb.PrintBalanceRequest{ClientId: fromClient})
+				if err != nil {
+					resultChan <- peerResult{nodeId: peerAddr, err: err}
+					return
+				}
+
+				balance, _ := strconv.ParseInt(resp.GetBalance(), 10, 64)
+				resultChan <- peerResult{nodeId: peerAddr, balance: balance, err: nil}
+			}(peer)
+		}
+
+		var responses []peerResult
+		for i := 0; i < len(peers); i++ {
+			responses = append(responses, <-resultChan)
+		}
+
+		for _, resp := range responses {
+			if resp.err != nil {
+				log.Printf("[Node: %s] ALL READ FAILED: peer %s did not respond: %v", s.NodeId, resp.nodeId, resp.err)
+
+				replyAddr := request.GetReplyAddress()
+				if replyAddr != "" {
+					if client, ok := s.getReplyClient(replyAddr); ok {
+						reply := &pb.ClientReply{
+							Timestamp: request.GetTimestamp(),
+							ClientId:  request.GetClientId(),
+							Result:    false,
+							Value:     fmt.Sprintf("ALL read failed: %s did not respond", resp.nodeId),
+						}
+						client.Reply(context.Background(), reply)
+					}
+				}
+				return &emptypb.Empty{}, nil
+			}
+		}
+
+		balance := responses[0].balance
+		log.Printf("[Node: %s] ALL READ SUCCESS for %s: %d (all %d replicas responded)", s.NodeId, fromClient, balance, len(peers))
+
+		replyAddr := request.GetReplyAddress()
+		if replyAddr != "" {
+			if client, ok := s.getReplyClient(replyAddr); ok {
+				reply := &pb.ClientReply{
+					Timestamp: request.GetTimestamp(),
+					ClientId:  request.GetClientId(),
+					Result:    true,
+					Value:     fmt.Sprintf("%d", balance),
+				}
+				client.Reply(context.Background(), reply)
+			}
+		}
+
+		return &emptypb.Empty{}, nil
+	}
+
 	if tx.GetOp() == pb.OpType_READ && tx.GetConsistencyLevel() == pb.ConsistencyLevel_EVENTUAL {
 		s.Mu.RLock()
 		if IsDead(s.State) {
