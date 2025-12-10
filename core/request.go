@@ -102,8 +102,19 @@ func (s *PaxosServer) Request(ctx context.Context, request *pb.ClientRequest) (*
 		if fromShard != myShard {
 			return &emptypb.Empty{}, fmt.Errorf("received cross-shard tx but I am not coordinator (my: %d, sender: %d)", myShard, fromShard)
 		}
+
 		if s.IsLocked(fromClient) {
 			log.Printf("[Node: %s] SKIPPING CROSS-SHARD transaction %s->%s (sender locked)", s.NodeId, fromClient, toClient)
+			return &emptypb.Empty{}, nil
+		}
+
+		balanceStr, err := s.RedisClient.Get(ctx, fromClient).Result()
+		var senderBalance int64 = 10
+		if err == nil {
+			senderBalance, _ = strconv.ParseInt(balanceStr, 10, 64)
+		}
+		if senderBalance < tx.GetAmount() {
+			log.Printf("[Node: %s] SKIPPING CROSS-SHARD transaction %s->%s: insufficient funds (balance: %d, amount: %d)", s.NodeId, fromClient, toClient, senderBalance, tx.GetAmount())
 			return &emptypb.Empty{}, nil
 		}
 
