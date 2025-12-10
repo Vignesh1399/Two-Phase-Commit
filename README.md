@@ -2,6 +2,11 @@
 ```sh
 go run ./client --csv=data/testcases.csv
 ```
+
+## Bonus Implemented
+1. Multiple consistency levels: Linearizable (default), Eventual
+2. Configurable clusters
+
 ## References
 1. https://go.dev/doc/
 2. https://github.com/grpc/grpc-go/tree/master/examples/helloworld/
