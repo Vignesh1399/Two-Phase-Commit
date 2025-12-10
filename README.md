@@ -4,7 +4,7 @@ go run ./client --csv=data/testcases.csv
 ```
 
 ## Bonus Implemented
-1. Multiple consistency levels: Linearizable (default), Eventual
+1. Multiple consistency levels: Linearizable (default), Eventual, ALL (Inspired from Cassandra)
 2. Configurable clusters
 
 ## References
