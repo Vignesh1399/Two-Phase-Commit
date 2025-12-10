@@ -13,13 +13,11 @@ go run ./client --csv=data/testcases.csv
 8. **[LLM Usage]** Used Google Gemini for:
     - Go syntax reference, generating snippets for utility functions like marshal & unmarshal data, redis helper functions. These snippets were used to understand the capabilities of the API's in a sample scratch file.
     - Creating the regex used to parse the input file with set, nodes & transactions.
-    - Brainstorming about various possible scenarios in the prepare, accept & commit phases aling with 2PC properties.
+    - Brainstorming about various possible scenarios in the prepare, accept & commit phases along with 2PC properties.
     - Exchanging ideas on how to organise (directory, file structure separation) the code.
+    - Getting suggestions on which library to use for hypergraph partitioning.
 
 ## Author
 **Name:** Vignesh Ramachandran
 
 **SBU ID:** 116522856
-
-## TODO
-- Consistency, linearizability, read from leader, strict  - consensus
