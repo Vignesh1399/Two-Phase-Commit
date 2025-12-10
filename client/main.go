@@ -469,6 +469,7 @@ func fireTransactionsInParallel(transactionSet TransactionSet, clients map[strin
 		}()
 	}
 	sendWg.Wait()
+	time.Sleep(1 * time.Second)
 }
 
 func trySendTransactionOnce(client *Client, tx TransactionInfo, timestamp int64, leaderAddr string) bool {
@@ -1285,11 +1286,17 @@ func main() {
 					}
 				}
 			}
-			clientIds := make([]string, 0, len(clientIdSet))
+			clientIdInts := make([]int, 0, len(clientIdSet))
 			for clientId := range clientIdSet {
-				clientIds = append(clientIds, clientId)
+				if id, err := strconv.Atoi(clientId); err == nil {
+					clientIdInts = append(clientIdInts, id)
+				}
 			}
-			sort.Strings(clientIds)
+			sort.Ints(clientIdInts)
+			clientIds := make([]string, len(clientIdInts))
+			for i, id := range clientIdInts {
+				clientIds[i] = strconv.Itoa(id)
+			}
 
 			stopChan := make(chan struct{})
 
