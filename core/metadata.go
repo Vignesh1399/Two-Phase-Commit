@@ -7,7 +7,6 @@ import (
 	"os"
 	pb "paxos/proto"
 	"sync"
-	"time"
 
 	"github.com/redis/go-redis/v9"
 )
@@ -16,8 +15,8 @@ func (s *PaxosServer) PrintDB(ctx context.Context, request *pb.PrintDBRequest) (
 	s.Mu.RLock()
 	shardId := s.GetNodeShardID(int(s.Port))
 	numShards := s.NumShards
-	redisClient := s.RedisClient
 	nodeId := s.NodeId
+	port := s.Port
 	s.Mu.RUnlock()
 
 	if shardId == 0 || shardId > numShards {
@@ -36,24 +35,24 @@ func (s *PaxosServer) PrintDB(ctx context.Context, request *pb.PrintDBRequest) (
 	resultChan := make(chan clientBalance, len(clientIds))
 	var wg sync.WaitGroup
 
+	var shardClients []string
 	for _, clientIdStr := range clientIds {
 		if s.GetShardID(clientIdStr) == shardId {
-			wg.Add(1)
-			go func(cidStr string) {
-				defer wg.Done()
-				balanceStr, err := redisClient.Get(ctx, cidStr).Result()
-
-				if err == redis.Nil {
-					resultChan <- clientBalance{id: cidStr, balance: "10"}
-					return
-				}
-				if err != nil {
-					resultChan <- clientBalance{id: cidStr, balance: "ERROR"}
-					return
-				}
-				resultChan <- clientBalance{id: cidStr, balance: balanceStr}
-			}(clientIdStr)
+			shardClients = append(shardClients, clientIdStr)
 		}
+	}
+
+	for _, clientIdStr := range shardClients {
+		wg.Add(1)
+		go func(cidStr string) {
+			defer wg.Done()
+			resp, err := s.PrintBalance(ctx, &pb.PrintBalanceRequest{ClientId: cidStr})
+			if err != nil {
+				resultChan <- clientBalance{id: cidStr, balance: "ERROR"}
+				return
+			}
+			resultChan <- clientBalance{id: cidStr, balance: resp.GetBalance()}
+		}(clientIdStr)
 	}
 
 	go func() {
@@ -77,7 +76,7 @@ func (s *PaxosServer) PrintDB(ctx context.Context, request *pb.PrintDBRequest) (
 		dbState = fmt.Sprintf("[%s] (no clients in this shard)\n", nodeId)
 	}
 
-	filename := fmt.Sprintf("logs/db_state_%d.txt", s.Port)
+	filename := fmt.Sprintf("logs/db_state_%d.txt", port)
 	os.WriteFile(filename, []byte(dbState), 0644)
 
 	return &pb.PrintDBResponse{DbState: filename}, nil
@@ -154,79 +153,4 @@ func (s *PaxosServer) PrintBalance(ctx context.Context, request *pb.PrintBalance
 	}
 
 	return &pb.PrintBalanceResponse{Balance: balance}, nil
-}
-
-func (s *PaxosServer) ResetState(ctx context.Context, request *pb.ResetStateRequest) (*pb.ResetStateResponse, error) {
-	log.Printf("[Node: %s] Resetting server state to startup configuration", s.NodeId)
-
-	s.Mu.Lock()
-	defer s.Mu.Unlock()
-
-	if s.ElectionTimer != nil {
-		s.ElectionTimer.Stop()
-		s.ElectionTimer = nil
-	}
-
-	s.CurrentBallot = nil
-	s.State = Follower
-	s.LastPrepareReceived = time.Now()
-	s.AllAcceptedEntries = make(map[string]*pb.AcceptLogEntry)
-	s.HighAcceptedSequenceNumber = 0
-	s.NewViewLog = make([]string, 0)
-	s.RequestState = make(map[string]RequestState)
-	s.LastExecSeq = 0
-	s.Pending = make(map[string]*pb.AcceptLogEntry)
-	s.ExecutionMessage = make(map[string]string)
-
-	if s.RedisClient != nil {
-		err := s.RedisClient.FlushAll(ctx).Err()
-		if err != nil {
-			log.Printf("[Node: %s] Warning: Failed to flush Redis: %v", s.NodeId, err)
-		} else {
-			log.Printf("[Node: %s] Successfully flushed all Redis keys", s.NodeId)
-		}
-	}
-
-	s.ExecWaiters = make(map[int64]chan ExecutionResult)
-	s.PreparePromises = make(map[int64][]*pb.Promise)
-	s.AcceptVotes = make(map[string]map[string]bool)
-	s.NewViewAcks = make(map[int64][]*pb.Accepted)
-	s.LastReplyTimestamp = make(map[string]int64)
-
-	s.LockMu.Lock()
-	s.LockTable = make(map[string]bool)
-	s.LockMu.Unlock()
-
-	s.CoordinatorStateMu.Lock()
-	for _, coordState := range s.CoordinatorState {
-		if coordState.PreparedChan != nil {
-			close(coordState.PreparedChan)
-		}
-	}
-	s.CoordinatorState = make(map[string]*TwoPCCoordinatorState)
-	s.CoordinatorStateMu.Unlock()
-
-	s.ParticipantStateMu.Lock()
-	s.ParticipantState = make(map[string]*TwoPCParticipantState)
-	s.ParticipantStateMu.Unlock()
-
-	s.IdempotencyMu.Lock()
-	s.IdempotencyTable = make(map[string]string)
-	s.IdempotencyMu.Unlock()
-
-	if int(s.Port)%100 == 1 {
-		s.CurrentBallot = &pb.BallotNum{
-			BallotSequenceNumber: 0,
-			ProcessId:            s.Port,
-		}
-		s.BecomeLeader()
-		log.Printf("[Node: %s] Reset complete - Initialized as Leader. Starting heartbeat.", s.NodeId)
-	} else {
-		log.Printf("[Node: %s] Reset complete - Resetting election timer to start consensus lifecycle.", s.NodeId)
-		time.Sleep(time.Second)
-		s.ResetElectionTimer()
-	}
-
-	log.Printf("[Node: %s] Server state successfully reset", s.NodeId)
-	return &pb.ResetStateResponse{Success: true}, nil
 }

@@ -26,30 +26,7 @@ func (s *PaxosServer) TwoPCPrepareRPC(ctx context.Context, req *pb.TwoPCPrepare)
 
 	if s.IsLocked(toClient) {
 		log.Printf("[Node: %s] Participant rejecting PREPARE: receiver %s is locked", s.NodeId, toClient)
-
-		s.Mu.Lock()
-		s.HighAcceptedSequenceNumber++
-		currentSequence := s.HighAcceptedSequenceNumber
-		currentBallot := s.CurrentBallot
-		s.Mu.Unlock()
-
-		clientReq := &pb.ClientRequest{
-			Transaction: req.Transaction,
-			Timestamp:   req.Timestamp,
-			ClientId:    req.ClientId,
-		}
-
-		acceptReq := &pb.AcceptRequest{
-			BallotNumber:   currentBallot,
-			SequenceNumber: currentSequence,
-			Message:        clientReq,
-			NodeId:         s.NodeId,
-			Phase:          pb.TwoPCPhase_ABORT,
-		}
-		s.BroadcastAccept(context.Background(), acceptReq)
-
 		go s.sendAbortToCoordinator(req)
-
 		return &emptypb.Empty{}, nil
 	}
 

@@ -115,13 +115,13 @@ func (s *PaxosServer) startHearBeat() {
 
 	for {
 		<-ticker.C
-		s.Mu.Lock()
+		s.Mu.RLock()
 		if s.State != Leader {
-			s.Mu.Unlock()
+			s.Mu.RUnlock()
 			log.Printf("[Node %s] is not the leader, stopping hearbeat \n", s.NodeId)
 			return
 		}
-		s.Mu.Unlock()
+		s.Mu.RUnlock()
 		for _, peerAddr := range s.Peers {
 			if peerAddr == s.NodeId {
 				s.Mu.Lock()

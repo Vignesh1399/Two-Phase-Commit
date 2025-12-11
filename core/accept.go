@@ -11,6 +11,15 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
+func (s *PaxosServer) getRequiredVotes(level pb.ConsistencyLevel) int {
+	switch level {
+	case pb.ConsistencyLevel_ALL:
+		return len(s.Peers)
+	default:
+		return len(s.Peers)/2 + 1
+	}
+}
+
 func (s *PaxosServer) Accept(ctx context.Context, request *pb.AcceptRequest) (*emptypb.Empty, error) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
@@ -80,10 +89,18 @@ func (s *PaxosServer) AcceptReply(ctx context.Context, accepted *pb.Accepted) (*
 
 	s.AcceptVotes[key][accepted.GetNodeId()] = true
 	voteCount := len(s.AcceptVotes[key])
-	quorum := len(s.Peers)/2 + 1
 
-	if voteCount >= quorum {
-		log.Printf("[Node: %s] Quorum reached for seq %d phase %v. Committing.", s.NodeId, seq, phase)
+	// Get required votes based on consistency level
+	msg := accepted.GetMessage()
+	tx := msg.GetTransaction()
+	requiredVotes := s.getRequiredVotes(tx.GetConsistencyLevel())
+
+	if voteCount >= requiredVotes {
+		if tx.GetConsistencyLevel() == pb.ConsistencyLevel_ALL {
+			log.Printf("[Node: %s] ALL consistency: All %d nodes responded for seq %d phase %v. Committing.", s.NodeId, voteCount, seq, phase)
+		} else {
+			log.Printf("[Node: %s] Quorum reached for seq %d phase %v. Committing.", s.NodeId, seq, phase)
+		}
 		s.RequestState[key] = Committed
 
 		commitReq := &pb.CommitRequest{
