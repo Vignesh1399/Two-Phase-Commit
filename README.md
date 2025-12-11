@@ -4,8 +4,8 @@ go run ./client --csv=data/testcases.csv
 ```
 
 ## Bonus Implemented
-1. Multiple consistency levels: Linearizable (default), Eventual, ALL (Inspired from Cassandra)
-2. Configurable clusters
+1. Multiple consistency levels: Linearizable (default), Eventual, ALL (Inspired from Cassandra).
+2. Configurable clusters.
 
 ## References
 1. https://go.dev/doc/
