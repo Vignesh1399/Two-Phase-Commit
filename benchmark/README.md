@@ -1,3 +1,4 @@
+## Intra Shard
 ```sh
 Generating workload...
 Workload generated successfully: data/load.csv
@@ -28,6 +29,8 @@ Average Latency:        7.935496ms
 Throughput:             914.69 requests/second
 ============================================================
 ```
+
+## Cross Shard
 
 ```sh
 Generating workload...
