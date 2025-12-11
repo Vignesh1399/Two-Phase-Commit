@@ -15,8 +15,8 @@ func (s *PaxosServer) PrintDB(ctx context.Context, request *pb.PrintDBRequest) (
 	s.Mu.RLock()
 	shardId := s.GetNodeShardID(int(s.Port))
 	numShards := s.NumShards
-	redisClient := s.RedisClient
 	nodeId := s.NodeId
+	port := s.Port
 	s.Mu.RUnlock()
 
 	if shardId == 0 || shardId > numShards {
@@ -35,24 +35,24 @@ func (s *PaxosServer) PrintDB(ctx context.Context, request *pb.PrintDBRequest) (
 	resultChan := make(chan clientBalance, len(clientIds))
 	var wg sync.WaitGroup
 
+	var shardClients []string
 	for _, clientIdStr := range clientIds {
 		if s.GetShardID(clientIdStr) == shardId {
-			wg.Add(1)
-			go func(cidStr string) {
-				defer wg.Done()
-				balanceStr, err := redisClient.Get(ctx, cidStr).Result()
-
-				if err == redis.Nil {
-					resultChan <- clientBalance{id: cidStr, balance: "10"}
-					return
-				}
-				if err != nil {
-					resultChan <- clientBalance{id: cidStr, balance: "ERROR"}
-					return
-				}
-				resultChan <- clientBalance{id: cidStr, balance: balanceStr}
-			}(clientIdStr)
+			shardClients = append(shardClients, clientIdStr)
 		}
+	}
+
+	for _, clientIdStr := range shardClients {
+		wg.Add(1)
+		go func(cidStr string) {
+			defer wg.Done()
+			resp, err := s.PrintBalance(ctx, &pb.PrintBalanceRequest{ClientId: cidStr})
+			if err != nil {
+				resultChan <- clientBalance{id: cidStr, balance: "ERROR"}
+				return
+			}
+			resultChan <- clientBalance{id: cidStr, balance: resp.GetBalance()}
+		}(clientIdStr)
 	}
 
 	go func() {
@@ -76,7 +76,7 @@ func (s *PaxosServer) PrintDB(ctx context.Context, request *pb.PrintDBRequest) (
 		dbState = fmt.Sprintf("[%s] (no clients in this shard)\n", nodeId)
 	}
 
-	filename := fmt.Sprintf("logs/db_state_%d.txt", s.Port)
+	filename := fmt.Sprintf("logs/db_state_%d.txt", port)
 	os.WriteFile(filename, []byte(dbState), 0644)
 
 	return &pb.PrintDBResponse{DbState: filename}, nil
